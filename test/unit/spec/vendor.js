@@ -22,7 +22,7 @@ describe('callVendor', () => {
 
     delete require.cache[require.resolve('../../lib/vendor')];
     delete require.cache[require.resolve('../../env')];
-    process.env.VENDOR_URL = 'https://vendor.example.test/vend';
+    process.env.VENDOR_URL = 'http://127.0.0.1/vend';
     process.env.ACCOUNT_SID = 'ACxxx';
     process.env.API_KEY_SID = 'SKxxx';
     callVendor = require('../../lib/vendor');
@@ -36,13 +36,13 @@ describe('callVendor', () => {
   });
 
   it('POSTs the action and params as a JSON body to VENDOR_URL with a Bearer Authorization header', async () => {
-    fetchStub.withArgs('https://vendor.example.test/vend').resolves(fakeResponse(200, JSON.stringify({ token: 'fake-jwt' })));
+    fetchStub.withArgs('http://127.0.0.1/vend').resolves(fakeResponse(200, JSON.stringify({ token: 'fake-jwt' })));
 
     const result = await callVendor('mint-token', { identity: 'Alice' });
     assert.equal(result.token, 'fake-jwt');
 
-    const [url, config] = fetchStub.withArgs('https://vendor.example.test/vend').firstCall.args;
-    assert.equal(url, 'https://vendor.example.test/vend');
+    const [url, config] = fetchStub.withArgs('http://127.0.0.1/vend').firstCall.args;
+    assert.equal(url, 'http://127.0.0.1/vend');
     assert.equal(config.method, 'POST');
     assert.equal(config.headers.Authorization, 'Bearer fake-oidc-token');
     assert.equal(config.headers['Content-Type'], 'application/json');
@@ -52,7 +52,7 @@ describe('callVendor', () => {
   });
 
   it('rejects when the Function returns a non-2xx status', async () => {
-    fetchStub.withArgs('https://vendor.example.test/vend').resolves(fakeResponse(401, JSON.stringify({ error: 'invalid OIDC claim' })));
+    fetchStub.withArgs('http://127.0.0.1/vend').resolves(fakeResponse(401, JSON.stringify({ error: 'invalid OIDC claim' })));
 
     await assert.rejects(callVendor('mint-token', { identity: 'Alice' }), /invalid OIDC claim/);
   });
@@ -80,12 +80,82 @@ describe('callVendor', () => {
     await assert.rejects(callVendor('mint-token', { identity: 'Alice' }), /no runner OIDC token available/);
   });
 
+  describe('when the vendor is rate limited', () => {
+    const vendorUrl = 'http://127.0.0.1/vend';
+    const vendorRateLimited = () => fakeResponse(500, JSON.stringify({ error: 'Too Many Requests' }));
+    const restRateLimited = () => fakeResponse(429, JSON.stringify({ code: 20429, message: 'Too Many Requests', status: 429 }));
+    let clock;
+
+    beforeEach(() => {
+      clock = sinon.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout'] });
+    });
+
+    afterEach(() => {
+      clock.restore();
+    });
+
+    // Advance the fake clock in steps, letting pending fetches settle between them.
+    async function advance(ms) {
+      for (let elapsed = 0; elapsed < ms; elapsed += 100) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise(resolve => setImmediate(resolve));
+        clock.tick(100);
+      }
+      await new Promise(resolve => setImmediate(resolve));
+    }
+
+    it('retries after a backoff and resolves with the next response', async () => {
+      fetchStub.withArgs(vendorUrl)
+        .onFirstCall().resolves(vendorRateLimited())
+        .onSecondCall().resolves(fakeResponse(200, JSON.stringify({ sid: 'RM123' })));
+
+      const result = callVendor('create-room', { name: 'room' });
+      await advance(400);
+      assert.equal(fetchStub.withArgs(vendorUrl).callCount, 1);
+      await advance(30000);
+
+      assert.deepStrictEqual(await result, { sid: 'RM123' });
+      assert.equal(fetchStub.withArgs(vendorUrl).callCount, 2);
+    });
+
+    it('retries a 429 from the REST API', async () => {
+      fetchStub.withArgs(vendorUrl)
+        .onFirstCall().resolves(restRateLimited())
+        .onSecondCall().resolves(fakeResponse(200, JSON.stringify({ sid: 'RM123' })));
+
+      const result = callVendor('create-room', { name: 'room' });
+      await advance(30000);
+
+      assert.deepStrictEqual(await result, { sid: 'RM123' });
+    });
+
+    it('rejects with the rate-limit error after 4 attempts', async () => {
+      fetchStub.withArgs(vendorUrl).callsFake(() => Promise.resolve(vendorRateLimited()));
+
+      const result = assert.rejects(callVendor('complete-room', { nameOrSid: 'RM123' }), /complete-room failed \(500\): Too Many Requests/);
+      await advance(30000);
+      await result;
+
+      assert.equal(fetchStub.withArgs(vendorUrl).callCount, 4);
+    });
+
+    it('does not retry other errors', async () => {
+      fetchStub.withArgs(vendorUrl).resolves(fakeResponse(500, JSON.stringify({ error: 'The requested resource /v1/Rooms/RM123 was not found' })));
+
+      const result = assert.rejects(callVendor('complete-room', { nameOrSid: 'RM123' }), /was not found/);
+      await advance(30000);
+      await result;
+
+      assert.equal(fetchStub.withArgs(vendorUrl).callCount, 1);
+    });
+  });
+
   describe('token refresh', () => {
     let clock;
 
     beforeEach(() => {
       clock = sinon.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
-      fetchStub.withArgs('https://vendor.example.test/vend').resolves(fakeResponse(200, JSON.stringify({ token: 'fake-jwt' })));
+      fetchStub.withArgs('http://127.0.0.1/vend').resolves(fakeResponse(200, JSON.stringify({ token: 'fake-jwt' })));
     });
 
     afterEach(() => {
@@ -107,7 +177,7 @@ describe('callVendor', () => {
       clock.tick(5 * 60 * 1000);
       await callVendor('mint-token', { identity: 'Bob' });
 
-      const vendorCalls = fetchStub.withArgs('https://vendor.example.test/vend').getCalls();
+      const vendorCalls = fetchStub.withArgs('http://127.0.0.1/vend').getCalls();
       assert.equal(vendorCalls[0].args[1].headers.Authorization, 'Bearer fake-oidc-token');
       assert.equal(vendorCalls[1].args[1].headers.Authorization, 'Bearer refreshed-token');
     });
