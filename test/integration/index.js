@@ -18,6 +18,7 @@ require('./spec/noisecancellation');
 require('./spec/preflight');
 require('./spec/rest');
 require('./spec/room');
+require('./spec/signaling/v2/peerconnection');
 require('./spec/util/insightspublisher');
 require('./spec/util/support');
 require('./spec/util/simulcast');
