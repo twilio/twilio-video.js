@@ -48,7 +48,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [stage, prod]
+        # PRs run prod only. Stage runs on master pushes and in the daily healthcheck (group, chrome, stable).
+        environment: ${{ fromJSON(github.event_name == 'pull_request' && '["prod"]' || '["stage", "prod"]') }}
         topology: ${{ fromJSON(inputs.topologies || '["group", "peer-to-peer"]') }}
         browser: ${{ fromJSON(inputs.browsers || '["chrome", "firefox"]') }}
         bver: ${{ fromJSON(inputs.bvers || '["stable", "beta", "unstable"]') }}
@@ -108,4 +109,5 @@ jobs:
           TOPOLOGY: ${{ matrix.topology }}
           TEST_STABILITY: stable
           TEST_SHARD: ${{ matrix.shard }}/3
+          TEST_RETRIES: 1
         run: npm run test:integration

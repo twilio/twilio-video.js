@@ -73,7 +73,7 @@ Releases of twilio-video.js are hosted on a CDN, and you can include these
 directly in your web app using a &lt;script&gt; tag.
 
 ```html
-<script src="//sdk.twilio.com/js/video/releases/2.36.1/twilio-video.min.js"></script>
+<script src="//sdk.twilio.com/js/video/releases/2.36.2/twilio-video.min.js"></script>
 ```
 
 Using this method, twilio-video.js will set a browser global:
@@ -210,12 +210,14 @@ You can add these optional variables to control the integration test execution :
 - Debug : To get better source mapping, and the browser does not close after tests are run which allows you to easily step through code to debug.
 - Test Files : Allows you to limit the test to just one file.
 - Test Shard : Runs only shard <n> of <total> of the spec files, balanced by test/integration/timings.json.
+- Test Retries : Reruns a failed spec file up to <n> more times (default 0). A file that passes on a rerun counts as passed, and is listed with the tests that failed before it passed.
 
 ```
 TOPOLOGY=<peer-to-peer|group>
 DEBUG=1
 TEST_FILES=<path_ to_the_file>
 TEST_SHARD=<n>/<total>
+TEST_RETRIES=<n>
 ```
 
 Tips
