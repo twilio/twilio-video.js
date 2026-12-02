@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const { EventEmitter } = require('events');
 const sinon = require('sinon');
 
 const DataTrackSender = require('../../../../lib/data/sender');
@@ -154,6 +155,52 @@ describe('DataTrackSender', () => {
         sinon.assert.calledWith(dataChannel.send, data);
       });
     });
+
+    describe('with an RTCDataChannel that is still connecting', () => {
+      let dataChannel;
+
+      beforeEach(() => {
+        dataChannel = makeConnectingDataChannel();
+        dataTrackSender.addDataChannel(dataChannel);
+      });
+
+      it('sends the messages once the RTCDataChannel opens, in order, before later messages', () => {
+        dataTrackSender.send('one');
+        dataTrackSender.send('two');
+        dataChannel.open();
+        dataTrackSender.send('three');
+        assert.deepEqual(dataChannel.delivered, ['one', 'two', 'three']);
+      });
+
+      it('does not send the messages if the RTCDataChannel is removed before it opens', () => {
+        dataTrackSender.send('one');
+        dataTrackSender.removeDataChannel(dataChannel);
+        dataChannel.open();
+        assert.deepEqual(dataChannel.delivered, []);
+      });
+
+      it('removes its listeners if the RTCDataChannel closes before it opens', () => {
+        dataTrackSender.send('one');
+        dataChannel.close();
+        assert.equal(dataChannel.listenerCount(), 0);
+      });
+
+      it('sends the bytes a reused buffer held when send was called', () => {
+        const buffer = new Uint8Array(1);
+        buffer[0] = 1;
+        dataTrackSender.send(buffer);
+        buffer[0] = 2;
+        dataTrackSender.send(buffer);
+        dataChannel.open();
+        assert.deepEqual(dataChannel.delivered.map(data => Array.from(new Uint8Array(data))), [[1], [2]]);
+      });
+
+      it('does not throw when sent a detached ArrayBuffer', () => {
+        const buffer = new ArrayBuffer(1);
+        structuredClone(buffer, { transfer: [buffer] });
+        assert.doesNotThrow(() => dataTrackSender.send(buffer));
+      });
+    });
   });
 });
 
@@ -161,4 +208,31 @@ function makeDataChannel() {
   return {
     send: sinon.spy(() => {})
   };
+}
+
+// Like an RTCDataChannel, send() throws unless the channel is open.
+function makeConnectingDataChannel() {
+  const events = new EventEmitter();
+  const dataChannel = {
+    delivered: [],
+    readyState: 'connecting',
+    addEventListener: (type, listener) => events.on(type, listener),
+    removeEventListener: (type, listener) => events.off(type, listener),
+    listenerCount: () => events.eventNames().reduce((sum, type) => sum + events.listenerCount(type), 0),
+    open() {
+      dataChannel.readyState = 'open';
+      events.emit('open');
+    },
+    close() {
+      dataChannel.readyState = 'closed';
+      events.emit('close');
+    },
+    send(data) {
+      if (dataChannel.readyState !== 'open') {
+        throw new Error('InvalidStateError');
+      }
+      dataChannel.delivered.push(data);
+    }
+  };
+  return dataChannel;
 }
