@@ -13,7 +13,7 @@ New Features
 Bug Fixes
 ---------
 
-- Fixed an issue in peer-to-peer Rooms where a Chrome participant that joined without tracks and published tracks later, with a Firefox participant in the Room, could not renegotiate, so the Firefox participant never received `trackSubscribed` for those tracks.
+- Fixed an issue in peer-to-peer Rooms where a Chrome participant that joined without tracks and published tracks later, with a Firefox participant in the Room, could not renegotiate, so the Firefox participant never received `trackSubscribed` for those tracks, due to this [Chromium bug](https://issues.chromium.org/issues/592606311).
 
 2.36.2 (December 1, 2026)
 ====================
