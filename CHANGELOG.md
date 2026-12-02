@@ -10,6 +10,9 @@ New Features
 
 - Android System WebView is now supported. `Video.isSupported` returns `true` for Android System WebView.
 
+2.36.2 (December 1, 2026)
+====================
+
 Bug Fixes
 ---------
 
