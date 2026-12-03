@@ -322,6 +322,37 @@ export interface CancelablePromise<T> extends Promise<T> {
   cancel: () => void;
 }
 
+export type QualityAlertSeverity = 'info' | 'warning' | 'error';
+
+export type QualityAlertTrackType = 'audio' | 'video';
+
+export type QualityAlertType =
+  | 'ice-connectivity-lost'
+  | 'dtls-handshake-failure'
+  | 'media-connection-tcp-tls'
+  | 'turn-relay-in-use'
+  | 'connection-slow'
+  | 'high-packet-loss'
+  | 'high-rtt'
+  | 'high-jitter'
+  | 'speaking-while-muted'
+  | 'constant-audio-input-level'
+  | 'constant-audio-output-level'
+  | 'local-audio-track-stopped';
+
+export interface QualityAlert {
+  /**
+   * One of the {@link QualityAlertType} values. Typed as a string so that
+   * values added in later versions are allowed; ignore values you do not recognize.
+   */
+  readonly alertType: string;
+  readonly severity: QualityAlertSeverity;
+  readonly timestamp: string;
+  readonly participantSid: string | null;
+  readonly trackSid: string | null;
+  readonly trackType: QualityAlertTrackType | null;
+}
+
 export type TranscriptionEvent = {
   language_code: string;
   partial_results: boolean;

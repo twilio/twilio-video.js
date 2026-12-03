@@ -479,6 +479,19 @@ describe('RoomV2', () => {
     });
   });
 
+  describe('stats polling', () => {
+    [true, false].forEach(insights => {
+      it(`starts the StatsPoller when Insights is ${insights ? 'enabled' : 'disabled'}, and stops it when disconnected`, () => {
+        const test = makeTest({ insights, eventObserver: insights ? new EventEmitter() : undefined });
+        assert.notStrictEqual(test.room._statsPoller._interval, null);
+        assert.strictEqual(!!test.room._statsMonitor, insights);
+        test.room.disconnect();
+        assert.strictEqual(test.room._statsPoller._interval, null);
+        assert.strictEqual(test.room._statsPoller.listenerCount('stats'), 0);
+      });
+    });
+  });
+
   describe('#disconnect, called when the RoomV2 .state is', () => {
     context('"connected"', () => {
       it('returns true', () => {

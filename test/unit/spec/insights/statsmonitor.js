@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const sinon = require('sinon');
+const { EventEmitter } = require('events');
 const StatsMonitor = require('../../../../lib/insights/statsmonitor');
 const telemetry = require('../../../../lib/insights/telemetry');
 
@@ -9,7 +10,7 @@ describe('StatsMonitor', () => {
   let log;
   let statsMonitor;
   let clock;
-  let statsSource;
+  let statsPoller;
   let telemetryInfoSpy;
   let telemetryWarningSpy;
 
@@ -21,7 +22,7 @@ describe('StatsMonitor', () => {
       warn: sinon.spy()
     };
 
-    statsSource = { getStats: sinon.stub().resolves(new Map()) };
+    statsPoller = new EventEmitter();
     telemetryInfoSpy = sinon.spy(telemetry, 'info');
     telemetryWarningSpy = sinon.spy(telemetry, 'warning');
   });
@@ -37,31 +38,42 @@ describe('StatsMonitor', () => {
   });
 
   describe('stats collection', () => {
-    it('should collect stats periodically', async () => {
-      statsMonitor = new StatsMonitor(statsSource, log, {
+    it('should analyze stats each time the stats poller emits them', () => {
+      statsMonitor = new StatsMonitor(statsPoller, log, {
         collectionIntervalMs: 1000
       });
+      const analyzeStats = sinon.spy(statsMonitor, '_analyzeStats');
+      const stats = new Map();
 
-      clock.tick(1000);
-      await Promise.resolve();
+      statsPoller.emit('stats', stats);
 
-      sinon.assert.calledOnce(statsSource.getStats);
+      assert.strictEqual(statsMonitor._statsCollectionCount, 1);
+      sinon.assert.calledWith(analyzeStats, stats, false, false);
     });
 
-    it('should handle stats collection errors gracefully', async () => {
-      statsSource.getStats.rejects(new Error('Stats error'));
-      statsMonitor = new StatsMonitor(statsSource, log);
+    it('should publish a stats report every publishIntervalMs / collectionIntervalMs collections', () => {
+      statsMonitor = new StatsMonitor(statsPoller, log, {
+        publishIntervalMs: 3000,
+        collectionIntervalMs: 1000
+      });
+      const analyzeStats = sinon.spy(statsMonitor, '_analyzeStats');
 
-      clock.tick(1000);
-      await Promise.resolve();
+      [1, 2, 3].forEach(() => statsPoller.emit('stats', new Map()));
 
-      assert.strictEqual(statsMonitor._statsCollectionCount, 0);
+      assert.deepStrictEqual(analyzeStats.args.map(args => args[1]), [false, false, true]);
+    });
+
+    it('should handle stats analysis errors gracefully', () => {
+      statsMonitor = new StatsMonitor(statsPoller, log);
+      sinon.stub(statsMonitor, '_analyzeStats').throws(new Error('Stats error'));
+
+      assert.doesNotThrow(() => statsPoller.emit('stats', new Map()));
     });
   });
 
   describe('network type change detection', () => {
     beforeEach(() => {
-      statsMonitor = new StatsMonitor(statsSource, log);
+      statsMonitor = new StatsMonitor(statsPoller, log);
       telemetryInfoSpy.resetHistory();
     });
 
@@ -121,7 +133,7 @@ describe('StatsMonitor', () => {
 
   describe('quality limitation tracking', () => {
     beforeEach(() => {
-      statsMonitor = new StatsMonitor(statsSource, log);
+      statsMonitor = new StatsMonitor(statsPoller, log);
       telemetryInfoSpy.resetHistory();
     });
 
@@ -153,7 +165,7 @@ describe('StatsMonitor', () => {
 
   describe('track stall detection', () => {
     beforeEach(() => {
-      statsMonitor = new StatsMonitor(statsSource, log);
+      statsMonitor = new StatsMonitor(statsPoller, log);
       telemetryInfoSpy.resetHistory();
       telemetryWarningSpy.resetHistory();
     });
@@ -195,12 +207,12 @@ describe('StatsMonitor', () => {
 
   describe('cleanup', () => {
     it('should stop stats collection and clear state', () => {
-      statsMonitor = new StatsMonitor(statsSource, log);
+      statsMonitor = new StatsMonitor(statsPoller, log);
       statsMonitor._stalledTrackSids.add('MT456');
 
       statsMonitor.cleanup();
 
-      assert.strictEqual(statsMonitor._interval, null);
+      assert.strictEqual(statsPoller.listenerCount('stats'), 0);
       assert.strictEqual(statsMonitor._stalledTrackSids.size, 0);
     });
   });

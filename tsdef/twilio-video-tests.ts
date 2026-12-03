@@ -382,6 +382,18 @@ async function initRoom() {
       if (publication.track.kind !== 'data') { trackUnsubscribed(publication.track); }
     });
   });
+  const qualityAlerts: ReadonlyArray<Video.QualityAlert> = room.qualityAlerts;
+  // eslint-disable-next-line no-console
+  qualityAlerts.forEach((alert: Video.QualityAlert) => console.log(alert.alertType, alert.severity));
+  room.on('qualityAlertsChanged', (currentAlerts: ReadonlyArray<Video.QualityAlert>, previousAlerts: ReadonlyArray<Video.QualityAlert>) => {
+    const knownType: Video.QualityAlertType = 'high-rtt';
+    currentAlerts.forEach((alert: Video.QualityAlert) => {
+      const severity: Video.QualityAlertSeverity = alert.severity;
+      const trackType: Video.QualityAlertTrackType | null = alert.trackType;
+      // eslint-disable-next-line no-console
+      console.log(severity, trackType, alert.alertType === knownType, previousAlerts.length);
+    });
+  });
   room.on('transcription', (event: Video.TranscriptionEvent) => {
     // eslint-disable-next-line no-console
     console.log(`${event.participant}: ${event.transcription}`);

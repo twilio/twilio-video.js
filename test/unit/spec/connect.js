@@ -23,6 +23,7 @@ const {
 const Log = require('../../../lib/util/log');
 const Signaling = require('../../../lib/signaling');
 const RoomSignaling = require('../../../lib/signaling/room');
+const QualityAlertManager = require('../../../lib/qualityalerts/qualityalertmanager');
 
 const { FakeMediaStreamTrack, fakeGetUserMedia } = require('../../lib/fakemediastream');
 
@@ -330,6 +331,35 @@ describe('connect', () => {
         assert.equal(options.wsServer, `wss://global.vss.${environment === 'prod' ?
           '' : `${environment}.`}twilio.com/signaling`);
       });
+    });
+  });
+
+  describe('QualityAlertManager', () => {
+    let stop;
+
+    beforeEach(() => {
+      stop = sinon.spy(QualityAlertManager.prototype, 'stop');
+    });
+
+    afterEach(() => {
+      stop.restore();
+    });
+
+    it('gives the Room a QualityAlertManager', async () => {
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.resolve(() => new RoomSignaling());
+      const room = await connect(token, { signaling: function() { return mockSignaling; }, createLocalTracks: () => Promise.resolve([]), iceServers: [], insights: false, tracks: [] });
+      assert(room._qualityAlertManager instanceof QualityAlertManager);
+      assert.deepStrictEqual(room.qualityAlerts, []);
+      sinon.assert.notCalled(stop);
+      room.disconnect();
+    });
+
+    it('stops the QualityAlertManager when connecting fails', async () => {
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.reject(new Error('foo'));
+      await assert.rejects(connect(token, { signaling: function() { return mockSignaling; }, createLocalTracks: () => Promise.resolve([]), iceServers: [], insights: false, tracks: [] }));
+      sinon.assert.calledOnce(stop);
     });
   });
 
