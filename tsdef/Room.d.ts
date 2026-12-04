@@ -1,4 +1,4 @@
-import { RemoteTrack, StatsReport, TranscriptionEvent } from './types';
+import { QualityAlert, RemoteTrack, StatsReport, TranscriptionEvent } from './types';
 import { EventEmitter } from 'events';
 import { LocalParticipant } from './LocalParticipant';
 import { LocalTrackPublication } from './LocalTrackPublication';
@@ -21,6 +21,7 @@ export class Room extends EventEmitter {
   mediaRegion: string;
   name: string;
   participants: Map<Participant.SID, RemoteParticipant>;
+  readonly qualityAlerts: ReadonlyArray<QualityAlert>;
   sid: Room.SID;
   state: string;
 
@@ -35,6 +36,7 @@ export class Room extends EventEmitter {
   on(event: 'participantDisconnected', listener: (participant: RemoteParticipant) => void): this;
   on(event: 'participantReconnected', listener: (participant: RemoteParticipant) => void): this;
   on(event: 'participantReconnecting', listener: (participant: RemoteParticipant) => void): this;
+  on(event: 'qualityAlertsChanged', listener: (currentAlerts: ReadonlyArray<QualityAlert>, previousAlerts: ReadonlyArray<QualityAlert>) => void): this;
   on(event: 'reconnected', listener: () => void): this;
   on(event: 'reconnecting', listener: (error: TwilioError) => void): this;
   on(event: 'recordingStarted', listener: () => void): this;

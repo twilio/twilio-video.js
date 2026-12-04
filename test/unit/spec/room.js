@@ -4,6 +4,7 @@ const assert = require('assert');
 const sinon = require('sinon');
 
 const Room = require('../../../lib/room');
+const QualityAlertManager = require('../../../lib/qualityalerts/qualityalertmanager');
 const LocalParticipant = require('../../../lib/localparticipant');
 const ParticipantSignaling = require('../../../lib/signaling/participant');
 const LocalParticipantSignaling = require('../../../lib/signaling/v2/localparticipant');
@@ -209,9 +210,10 @@ describe('Room', () => {
       const spy = sinon.spy();
       room.on('trackUnsubscribed', spy);
 
-      participants.bar.emit('trackUnsubscribed', track);
+      const publication = {};
+      participants.bar.emit('trackUnsubscribed', track, publication);
       assert.equal(spy.callCount, 1);
-      assert(spy.calledWith(track, participants.bar));
+      assert(spy.calledWith(track, publication, participants.bar));
     });
 
     it('should not re-emit RemoteParticipant events if the RemoteParticipant is no longer in the room', () => {
@@ -335,6 +337,100 @@ describe('Room', () => {
     });
   });
 
+  describe('qualityAlerts', () => {
+    const alert = { alertType: 'high-rtt', severity: 'warning', participantSid: 'PA000', trackSid: 'MT000', trackType: 'audio' };
+    let manager;
+
+    beforeEach(() => {
+      manager = new QualityAlertManager();
+      room = new Room(localParticipant, signaling, options, manager);
+    });
+
+    it('is initially an empty frozen array', () => {
+      assert.deepStrictEqual(room.qualityAlerts, []);
+      assert(Object.isFrozen(room.qualityAlerts));
+    });
+
+    it('re-emits the QualityAlertManager\'s changes as "qualityAlertsChanged"', () => {
+      const spy = sinon.spy();
+      room.on('qualityAlertsChanged', spy);
+      manager.raise(alert);
+      sinon.assert.calledOnce(spy);
+      assert.strictEqual(spy.args[0][0], room.qualityAlerts);
+      assert.deepStrictEqual(spy.args[0][1], []);
+      assert.strictEqual(room.qualityAlerts[0].alertType, 'high-rtt');
+    });
+
+    context('when a RemoteParticipant is connected', () => {
+      let participantSignaling;
+      let participant;
+
+      beforeEach(() => {
+        participantSignaling = new RemoteParticipantSignaling('PA000', 'foo');
+        signaling.connectParticipant(participantSignaling);
+        participant = room.participants.get('PA000');
+        manager.raise(alert);
+      });
+
+      it('clears the alerts about it after "participantDisconnected"', () => {
+        const alertsWhenEmitted = [];
+        room.on('participantDisconnected', () => alertsWhenEmitted.push(room.qualityAlerts.length));
+        participantSignaling.disconnect();
+        assert.deepStrictEqual(alertsWhenEmitted, [1]);
+        assert.deepStrictEqual(room.qualityAlerts, []);
+      });
+
+      [
+        ['trackUnpublished', () => [{ trackSid: 'MT000' }]],
+        ['trackUnsubscribed', () => [{}, { trackSid: 'MT000' }]]
+      ].forEach(([event, makeArgs]) => {
+        it(`clears the alerts about a RemoteTrack after "${event}"`, () => {
+          const alertsWhenEmitted = [];
+          room.on(event, () => alertsWhenEmitted.push(room.qualityAlerts.length));
+          participant.emit(event, ...makeArgs());
+          assert.deepStrictEqual(alertsWhenEmitted, [1]);
+          assert.deepStrictEqual(room.qualityAlerts, []);
+        });
+      });
+
+      it('still clears alerts after the application removes the Room\'s listeners', () => {
+        room.removeAllListeners();
+        participant.emit('trackUnpublished', { trackSid: 'MT000' });
+        assert.deepStrictEqual(room.qualityAlerts, []);
+      });
+    });
+
+    it('clears the alerts about a LocalTrack when it is unpublished', () => {
+      manager.raise(alert);
+      localParticipantSignaling.emit('trackRemoved', { sid: 'MT000' });
+      assert.deepStrictEqual(room.qualityAlerts, []);
+    });
+
+    it('holds changes while reconnecting and reports them after "reconnected"', async () => {
+      const events = [];
+      room.on('reconnected', () => events.push('reconnected'));
+      room.on('qualityAlertsChanged', current => events.push(current.length));
+      signaling.preempt('reconnecting');
+      manager.raise(alert);
+      assert.deepStrictEqual(room.qualityAlerts, []);
+      signaling.preempt('connected');
+      await new Promise(resolve => setTimeout(resolve));
+      assert.deepStrictEqual(events, ['reconnected', 1]);
+    });
+
+    it('reports held changes before "disconnected", then reports no more changes', () => {
+      const events = [];
+      room.on('disconnected', () => events.push('disconnected'));
+      room.on('qualityAlertsChanged', current => events.push(current.length));
+      signaling.preempt('reconnecting');
+      manager.raise(alert);
+      signaling.preempt('disconnected');
+      manager.clear(alert.alertType, alert.participantSid, alert.trackSid);
+      assert.deepStrictEqual(events, [1, 'disconnected']);
+      assert.strictEqual(room.qualityAlerts.length, 1);
+    });
+  });
+
   describe('Object.keys', () => {
     let room;
 
@@ -352,6 +448,7 @@ describe('Room', () => {
         'localParticipant',
         'name',
         'participants',
+        'qualityAlerts',
         'sid',
         'state',
         'mediaRegion'
@@ -376,6 +473,7 @@ describe('Room', () => {
         localParticipant: room.localParticipant.toJSON(),
         name: room.name,
         participants: {},
+        qualityAlerts: [],
         sid: room.sid,
         state: room.state,
         mediaRegion: room.mediaRegion

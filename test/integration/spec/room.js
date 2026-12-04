@@ -148,6 +148,31 @@ describe('Room', function() {
     });
   });
 
+  describe('qualityAlerts', () => {
+    let room;
+    let sid;
+
+    before(async () => {
+      sid = await createRoom(randomName(), defaults.topology);
+      room = await connect(await getToken(randomName()), Object.assign({ name: sid, tracks: [] }, defaults));
+    });
+
+    after(() => {
+      if (room) {
+        room.disconnect();
+      }
+      return completeRoom(sid);
+    });
+
+    it('is a frozen array after connect resolves, and keeps its value after the Room disconnects', () => {
+      const alerts = room.qualityAlerts;
+      assert(Array.isArray(alerts));
+      assert(Object.isFrozen(alerts));
+      room.disconnect();
+      assert.strictEqual(room.qualityAlerts, alerts);
+    });
+  });
+
   describe('disconnect', () => {
     let participants;
     let participantsBefore;

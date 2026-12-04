@@ -96,6 +96,10 @@ require('./spec/util/twilioerror');
 
 require('./spec/webaudio/audiocontext');
 
+require('./spec/qualityalerts/hysteresis');
+require('./spec/qualityalerts/qualityalertmanager');
+require('./spec/insights/statsmonitor');
+require('./spec/stats/statspoller');
 require('./spec/stats/icereport');
 require('./spec/stats/icereportfactory');
 require('./spec/stats/peerconnectionreport');
