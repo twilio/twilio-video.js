@@ -954,6 +954,19 @@ describe('PeerConnectionManager', () => {
     });
   });
 
+  describe('"peerConnectionCreated" event', () => {
+    it('is emitted once for each new PeerConnectionV2, with the PeerConnectionV2', async () => {
+      const test = makeTest();
+      const spy = sinon.spy();
+      test.peerConnectionManager.on('peerConnectionCreated', spy);
+      await test.peerConnectionManager.createAndOffer();
+      await test.peerConnectionManager.update([{ id: test.peerConnectionV2s[0].id }, { id: '123' }]);
+      sinon.assert.calledTwice(spy);
+      sinon.assert.calledWith(spy.firstCall, test.peerConnectionV2s[0]);
+      sinon.assert.calledWith(spy.secondCall, test.peerConnectionV2s[1]);
+    });
+  });
+
   describe('"trackAdded" event', () => {
     it('is emitted whenever a PeerConnectionV2 created with #createAndOffer or #update emits it', async () => {
       const test = makeTest();

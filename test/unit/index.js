@@ -97,6 +97,7 @@ require('./spec/util/twilioerror');
 require('./spec/webaudio/audiocontext');
 
 require('./spec/qualityalerts/hysteresis');
+require('./spec/qualityalerts/mediaconnectionalerts');
 require('./spec/qualityalerts/qualityalertmanager');
 require('./spec/insights/statsmonitor');
 require('./spec/stats/statspoller');
