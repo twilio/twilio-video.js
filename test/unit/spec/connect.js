@@ -6,6 +6,7 @@ const sinon = require('sinon');
 const { inherits } = require('util');
 
 const { a } = require('../../lib/util');
+const { defer } = require('../../../lib/util');
 const connect = require('../../../lib/connect');
 
 const {
@@ -23,6 +24,7 @@ const {
 const Log = require('../../../lib/util/log');
 const Signaling = require('../../../lib/signaling');
 const RoomSignaling = require('../../../lib/signaling/room');
+const ConnectionSlowAlert = require('../../../lib/qualityalerts/connectionslowalert');
 const QualityAlertManager = require('../../../lib/qualityalerts/qualityalertmanager');
 
 const { FakeMediaStreamTrack, fakeGetUserMedia } = require('../../lib/fakemediastream');
@@ -359,6 +361,87 @@ describe('connect', () => {
       const mockSignaling = new Signaling();
       mockSignaling.connect = () => Promise.reject(new Error('foo'));
       await assert.rejects(connect(token, { signaling: function() { return mockSignaling; }, createLocalTracks: () => Promise.resolve([]), iceServers: [], insights: false, tracks: [] }));
+      sinon.assert.calledOnce(stop);
+    });
+  });
+
+  describe('ConnectionSlowAlert', () => {
+    let spies;
+
+    beforeEach(() => {
+      spies = ['start', 'onSignalingConnected', 'stop'].map(method => sinon.spy(ConnectionSlowAlert.prototype, method));
+    });
+
+    afterEach(() => {
+      spies.forEach(spy => spy.restore());
+    });
+
+    function connectOptions(mockSignaling, createLocalTracks = () => Promise.resolve([])) {
+      return { signaling: function() { return mockSignaling; }, createLocalTracks, iceServers: [], insights: false };
+    }
+
+    it('starts timing after the local Tracks are acquired, and is given the RoomSignaling when it connects', async () => {
+      const [start, onSignalingConnected] = spies;
+      const tracks = defer();
+      const roomSignaling = new RoomSignaling();
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.resolve(() => roomSignaling);
+      const promise = connect(token, connectOptions(mockSignaling, () => tracks.promise));
+      await Promise.resolve();
+      sinon.assert.notCalled(start);
+
+      tracks.resolve([]);
+      const room = await promise;
+      sinon.assert.calledOnce(start);
+      sinon.assert.calledWith(onSignalingConnected, roomSignaling);
+      room.disconnect();
+    });
+
+    it('stops waiting for a media connection when the Room disconnects', async () => {
+      const [, , stop] = spies;
+      const roomSignaling = Object.assign(new RoomSignaling(), { mediaRegion: 'us1' });
+      const listenerCount = roomSignaling.listenerCount('iceConnectionStateChanged');
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.resolve(() => roomSignaling);
+      const room = await connect(token, connectOptions(mockSignaling));
+      sinon.assert.notCalled(stop);
+      assert.strictEqual(roomSignaling.listenerCount('iceConnectionStateChanged'), listenerCount + 1);
+
+      room._signaling.preempt('disconnected');
+      sinon.assert.calledOnce(stop);
+      assert.strictEqual(roomSignaling.listenerCount('iceConnectionStateChanged'), listenerCount);
+    });
+
+    it('has the Room report a warning raised while connecting, until a media connection is established', async () => {
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const signalingConnected = defer();
+        const roomSignaling = Object.assign(new RoomSignaling(), { mediaRegion: 'us1', iceConnectionState: 'checking' });
+        const mockSignaling = new Signaling();
+        mockSignaling.connect = () => Promise.resolve(() => signalingConnected.promise);
+        const promise = connect(token, connectOptions(mockSignaling));
+        await new Promise(resolve => setImmediate(resolve));
+        sinon.assert.calledOnce(spies[0]);
+        clock.tick(10000);
+        signalingConnected.resolve(roomSignaling);
+        const room = await promise;
+        assert.deepStrictEqual(room.qualityAlerts.map(({ alertType, severity }) => `${alertType} ${severity}`), ['connection-slow warning']);
+
+        roomSignaling.iceConnectionState = 'connected';
+        roomSignaling.emit('iceConnectionStateChanged');
+        assert.deepStrictEqual(room.qualityAlerts, []);
+        room.disconnect();
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('is stopped when connecting fails', async () => {
+      const [, onSignalingConnected, stop] = spies;
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.reject(new Error('foo'));
+      await assert.rejects(connect(token, connectOptions(mockSignaling)));
+      sinon.assert.notCalled(onSignalingConnected);
       sinon.assert.calledOnce(stop);
     });
   });
