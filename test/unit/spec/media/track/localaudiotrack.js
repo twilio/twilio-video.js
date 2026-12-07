@@ -95,6 +95,75 @@ describe('LocalAudioTrack workaroundWebKitBug1208516', () => {
   });
 });
 
+describe('LocalAudioTrack with noise cancellation', () => {
+  describe('._isEndedUnexpectedly', () => {
+    let noiseCancellation;
+    let track;
+
+    before(() => {
+      global.document = global.document || new Document();
+    });
+
+    after(() => {
+      if (global.document instanceof Document) {
+        delete global.document;
+      }
+    });
+
+    beforeEach(() => {
+      noiseCancellation = {
+        sourceTrack: new MediaStreamTrack('audio'),
+        reacquireTrack(reacquire) {
+          return reacquire().then(sourceTrack => {
+            this.sourceTrack = sourceTrack;
+            return new MediaStreamTrack('audio');
+          });
+        },
+        stop() {
+          this.sourceTrack.stop();
+        }
+      };
+      track = createLocalAudioTrack({
+        defaultDeviceCaptureMode: 'manual',
+        isCreatedByCreateLocalTracks: true,
+        noiseCancellation
+      });
+    });
+
+    it('becomes true when the source MediaStreamTrack ends while the processed one stays live', () => {
+      noiseCancellation.sourceTrack.stop();
+      assert.strictEqual(track.mediaStreamTrack.readyState, 'live');
+      assert.strictEqual(track._isEndedUnexpectedly, true);
+    });
+
+    it('watches the new source MediaStreamTrack after a restart, and not the old one', async () => {
+      const oldSourceTrack = noiseCancellation.sourceTrack;
+      oldSourceTrack.stop();
+      await track.restart();
+      assert.strictEqual(track._isEndedUnexpectedly, false);
+
+      oldSourceTrack.dispatchEvent({ type: 'ended', target: oldSourceTrack });
+      assert.strictEqual(track._isEndedUnexpectedly, false);
+
+      noiseCancellation.sourceTrack.stop();
+      assert.strictEqual(track._isEndedUnexpectedly, true);
+    });
+
+    it('stays false when the application stops the track, which stops the source MediaStreamTrack', () => {
+      const changed = sinon.spy();
+      track.on('endedUnexpectedlyChanged', changed);
+      track.stop();
+      assert.strictEqual(track._isEndedUnexpectedly, false);
+      sinon.assert.notCalled(changed);
+    });
+
+    it('becomes false when the application stops the track after the source MediaStreamTrack ended', () => {
+      noiseCancellation.sourceTrack.stop();
+      track.stop();
+      assert.strictEqual(track._isEndedUnexpectedly, false);
+    });
+  });
+});
 
 function createLocalAudioTrack(options) {
   const mediaStreamTrack = new MediaStreamTrack('audio');

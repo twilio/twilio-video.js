@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const { EventEmitter } = require('events');
 const sinon = require('sinon');
 
 const Room = require('../../../lib/room');
@@ -404,6 +405,25 @@ describe('Room', () => {
       manager.raise(alert);
       localParticipantSignaling.emit('trackRemoved', { sid: 'MT000' });
       assert.deepStrictEqual(room.qualityAlerts, []);
+    });
+
+    it('raises local-audio-track-stopped for a LocalAudioTrack that ends unexpectedly, until the Room disconnects', () => {
+      const localParticipantSignaling = new LocalParticipantSignaling('PAXXX', 'client');
+      const localParticipant = new LocalParticipant(localParticipantSignaling, [], { log });
+      const signaling = new RoomSignaling(localParticipantSignaling, 'RM123', 'foo');
+      room = new Room(localParticipant, signaling, options, manager);
+      const track = Object.assign(new EventEmitter(), { _isEndedUnexpectedly: false });
+      const publication = { kind: 'audio', track, trackSid: 'MT001' };
+      localParticipant.audioTracks.set('MT001', publication);
+      localParticipant.emit('trackPublished', publication);
+
+      track._isEndedUnexpectedly = true;
+      track.emit('endedUnexpectedlyChanged');
+      assert.deepStrictEqual(room.qualityAlerts.map(({ alertType, participantSid, trackSid }) =>
+        [alertType, participantSid, trackSid]), [['local-audio-track-stopped', localParticipant.sid, 'MT001']]);
+
+      room.disconnect();
+      assert.strictEqual(track.listenerCount('endedUnexpectedlyChanged'), 0);
     });
 
     it('holds changes while reconnecting and reports them after "reconnected"', async () => {

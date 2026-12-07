@@ -126,6 +126,74 @@ const { defer } = require('../../../../../lib/util');
       });
     });
 
+    describe('._isEndedUnexpectedly', () => {
+      let changed;
+
+      function createTrack(options) {
+        track = createLocalMediaTrack(LocalMediaTrack, kind[description], options);
+        changed = sinon.spy();
+        track.on('endedUnexpectedlyChanged', changed);
+        return track;
+      }
+
+      it('is initially false', () => {
+        assert.strictEqual(createTrack()._isEndedUnexpectedly, false);
+      });
+
+      it('becomes true when the MediaStreamTrack ends without being stopped by the SDK', () => {
+        createTrack().mediaStreamTrack.stop();
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        sinon.assert.calledOnce(changed);
+      });
+
+      it('stays false when the application stops the track', () => {
+        createTrack().stop();
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.notCalled(changed);
+      });
+
+      it('becomes false when the application stops the track after the MediaStreamTrack ended', () => {
+        createTrack().mediaStreamTrack.stop();
+        track.stop();
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.calledTwice(changed);
+      });
+
+      it('becomes false when the track is restarted after the MediaStreamTrack ended', async () => {
+        createTrack({ isCreatedByCreateLocalTracks: true }).mediaStreamTrack.stop();
+        const promise = track.restart();
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        await promise;
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.calledTwice(changed);
+      });
+
+      it('stays true when restarting the track after the MediaStreamTrack ended fails', async () => {
+        createTrack({
+          getUserMedia: () => Promise.reject(new Error('foo')),
+          isCreatedByCreateLocalTracks: true
+        }).mediaStreamTrack.stop();
+        await track.restart().catch(() => {});
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        sinon.assert.calledOnce(changed);
+      });
+
+      it('becomes true when restarting a live track fails', async () => {
+        await createTrack({
+          getUserMedia: () => Promise.reject(new Error('foo')),
+          isCreatedByCreateLocalTracks: true
+        }).restart().catch(() => {});
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        sinon.assert.calledOnce(changed);
+      });
+
+      it('stays false when a live track is restarted', async () => {
+        await createTrack({ isCreatedByCreateLocalTracks: true }).restart();
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.notCalled(changed);
+      });
+    });
+
     describe('#disable', () => {
       before(() => {
         track = createLocalMediaTrack(LocalMediaTrack, kind[description]);
