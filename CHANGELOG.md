@@ -2,6 +2,19 @@ The Twilio Programmable Video SDKs use [Semantic Versioning](http://www.semver.o
 
 **Version 1.x reached End of Life on September 8th, 2021.** See the changelog entry [here](https://www.twilio.com/changelog/end-of-life-complete-for-unsupported-versions-of-the-programmable-video-sdk). Support for the 1.x version ended on December 4th, 2020.
 
+2.37.0 (December 8, 2026)
+====================
+
+New Features
+------------
+
+- Android System WebView is now supported. `Video.isSupported` returns `true` for Android System WebView.
+
+Bug Fixes
+---------
+
+- Fixed an issue in peer-to-peer Rooms where a Chrome participant that joined without tracks and published tracks later, with a Firefox participant in the Room, could not renegotiate, so the Firefox participant never received `trackSubscribed` for those tracks, due to this [Chromium bug](https://issues.chromium.org/issues/592606311).
+
 2.36.2 (December 1, 2026)
 ====================
 
