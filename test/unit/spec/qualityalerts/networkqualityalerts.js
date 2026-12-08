@@ -170,6 +170,23 @@ describe('NetworkQualityAlerts', () => {
     });
   });
 
+  it('evaluates a resubscribed RemoteTrack from the start, even if its trackSid stayed in the stats', () => {
+    const jittery = () => ({ pc1: { remoteAudioTrackStats: [{ trackSid: 'MT2', ssrc: '2', jitter: 50 }] } });
+    emitSamples(3, jittery);
+    assert.strictEqual(manager.alerts.length, 1);
+
+    const publication = participants.get('PA2').tracks.get('MT2');
+    publication.track = null;
+    manager.clear('high-jitter', 'PA2', 'MT2');
+    emitStats(jittery());
+
+    publication.track = { isEnabled: true, isSwitchedOff: false };
+    emitSamples(2, jittery);
+    assert.deepStrictEqual(alertTypes(), []);
+    emitStats(jittery());
+    assert.deepStrictEqual(alertTypes(), ['high-jitter PA2 MT2 audio']);
+  });
+
   it('clears a Track\'s alerts and forgets its samples when the Track is no longer in the stats', () => {
     emitSamples(4, i => ({ pc1: { remoteAudioTrackStats: [
       { trackSid: 'MT2', ssrc: '2', packetsReceived: i * 100, packetsLost: i * 10 }
