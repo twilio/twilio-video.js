@@ -101,6 +101,7 @@ require('./spec/qualityalerts/hysteresis');
 require('./spec/qualityalerts/mediaconnectionalerts');
 require('./spec/qualityalerts/networkqualityalerts');
 require('./spec/qualityalerts/qualityalertmanager');
+require('./spec/qualityalerts/transportalerts');
 require('./spec/insights/statsmonitor');
 require('./spec/stats/statspoller');
 require('./spec/stats/icereport');
