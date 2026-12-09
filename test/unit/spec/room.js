@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const { EventEmitter } = require('events');
 const sinon = require('sinon');
 
 const Room = require('../../../lib/room');
@@ -428,6 +429,15 @@ describe('Room', () => {
       manager.clear(alert.alertType, alert.participantSid, alert.trackSid);
       assert.deepStrictEqual(events, [1, 'disconnected']);
       assert.strictEqual(room.qualityAlerts.length, 1);
+    });
+
+    it('evaluates network quality from the RoomSignaling\'s stats until it disconnects', () => {
+      const statsPoller = new EventEmitter();
+      signaling._statsPoller = statsPoller;
+      room = new Room(localParticipant, signaling, options, manager);
+      assert.strictEqual(statsPoller.listenerCount('stats'), 1);
+      signaling.preempt('disconnected');
+      assert.strictEqual(statsPoller.listenerCount('stats'), 0);
     });
   });
 
