@@ -67,6 +67,43 @@ describe('TransportAlerts', () => {
     });
   });
 
+  [
+    'turn:example.com:3478?transport=tcp',
+    'TURN:example.com:3478?Transport=TCP',
+    'turns:example.com:443?transport=tcp',
+    'turns:example.com:443?transport=udp',
+    'TURNS:example.com:443'
+  ].forEach(url => {
+    it(`raises media-connection-tcp-tls, and turn-relay-in-use as warning, for a local relay candidate without relayProtocol whose URL is ${url}, as on Safari`, () => {
+      emitStats({ pc1: pair({ candidateType: 'relay', url }) });
+      assert.deepStrictEqual(alerts(), [
+        'media-connection-tcp-tls warning null null null',
+        'turn-relay-in-use warning null null null'
+      ]);
+    });
+  });
+
+  [
+    'turn:example.com:3478?transport=udp',
+    'turn:example.com:3478',
+    null
+  ].forEach(url => {
+    it(`raises turn-relay-in-use as info for a local relay candidate without relayProtocol whose URL is ${url}`, () => {
+      emitStats({ pc1: pair({ candidateType: 'relay', url }) });
+      assert.deepStrictEqual(alerts(), ['turn-relay-in-use info null null null']);
+    });
+  });
+
+  [
+    ['udp', 'turns:example.com:443?transport=tcp', ['turn-relay-in-use info null null null']],
+    ['tcp', 'turn:example.com:3478?transport=udp', ['media-connection-tcp-tls warning null null null', 'turn-relay-in-use warning null null null']]
+  ].forEach(([relayProtocol, url, expected]) => {
+    it(`uses a local relay candidate's relayProtocol ${relayProtocol} over its URL ${url}`, () => {
+      emitStats({ pc1: pair({ candidateType: 'relay', relayProtocol, url }) });
+      assert.deepStrictEqual(alerts(), expected);
+    });
+  });
+
   it('raises turn-relay-in-use as info for a remote relay candidate', () => {
     emitStats({ pc1: pair({}, { candidateType: 'relay' }) });
     assert.deepStrictEqual(alerts(), ['turn-relay-in-use info null null null']);
