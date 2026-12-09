@@ -98,6 +98,7 @@ require('./spec/webaudio/audiocontext');
 
 require('./spec/qualityalerts/connectionslowalert');
 require('./spec/qualityalerts/hysteresis');
+require('./spec/qualityalerts/localaudiotrackstoppedalert');
 require('./spec/qualityalerts/mediaconnectionalerts');
 require('./spec/qualityalerts/networkqualityalerts');
 require('./spec/qualityalerts/qualityalertmanager');
