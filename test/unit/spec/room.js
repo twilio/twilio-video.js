@@ -15,6 +15,7 @@ const telemetry = require('../../../lib/insights/telemetry');
 
 const {
   MediaConnectionError,
+  MediaDTLSTransportFailedError,
   SignalingConnectionDisconnectedError
 } = require('../../../lib/util/twilio-video-errors');
 
@@ -448,6 +449,31 @@ describe('Room', () => {
       manager.clear(alert.alertType, alert.participantSid, alert.trackSid);
       assert.deepStrictEqual(events, [1, 'disconnected']);
       assert.strictEqual(room.qualityAlerts.length, 1);
+    });
+
+    it('has dtls-handshake-failure active when "disconnected" is emitted with a MediaDTLSTransportFailedError', () => {
+      let alertsWhenEmitted;
+      room.on('disconnected', () => { alertsWhenEmitted = room.qualityAlerts.map(({ alertType }) => alertType); });
+      signaling.preempt('disconnected', null, [new MediaDTLSTransportFailedError()]);
+      assert.deepStrictEqual(alertsWhenEmitted, ['dtls-handshake-failure']);
+    });
+
+    it('watches the RoomSignaling\'s media connections until it disconnects', () => {
+      const peerConnectionManager = Object.assign(new EventEmitter(), { _peerConnections: new Map() });
+      signaling._peerConnectionManager = peerConnectionManager;
+      room = new Room(localParticipant, signaling, options, manager);
+      assert.strictEqual(peerConnectionManager.listenerCount('peerConnectionCreated'), 1);
+      signaling.preempt('disconnected');
+      assert.strictEqual(peerConnectionManager.listenerCount('peerConnectionCreated'), 0);
+    });
+
+    it('evaluates network quality from the RoomSignaling\'s stats until it disconnects', () => {
+      const statsPoller = new EventEmitter();
+      signaling._statsPoller = statsPoller;
+      room = new Room(localParticipant, signaling, options, manager);
+      assert.strictEqual(statsPoller.listenerCount('stats'), 1);
+      signaling.preempt('disconnected');
+      assert.strictEqual(statsPoller.listenerCount('stats'), 0);
     });
   });
 

@@ -270,9 +270,17 @@ describe('getStats', function() {
           totalSamplesDuration: 2.2199999999999966,
           trackIdentifier: '59d95667-882c-4138-808f-615f021b2fb1',
           type: 'media-source',
+        },
+        RTCRemoteInboundRtpVideoStream_4003256843: {
+          fractionLost: 0.1,
+          id: 'RTCRemoteInboundRtpVideoStream_4003256843',
+          ssrc: 4003256843,
+          timestamp: 1543604170954.952,
+          type: 'remote-inbound-rtp'
         }
       }))
     };
+    var fakeRemoteInboundStat = options.chromeFakeStats.get('RTCRemoteInboundRtpVideoStream_4003256843');
     var fakeOutboundStat = options.chromeFakeStats.get('RTCOutboundRTPVideoStream_4003256843');
     var fakeTrackStat = options.chromeFakeStats.get('RTCMediaStreamTrack_sender_3');
     var fakeLocalAudioStat = options.chromeFakeStats.get('RTCAudioSource_5');
@@ -311,6 +319,7 @@ describe('getStats', function() {
             assert.equal(report.bytesSent, fakeOutboundStat.bytesSent);
             assert.equal(report.bytesSent, fakeOutboundStat.bytesSent);
             assert.equal(report.packetsLost, fakeOutboundStat.packetsLost);
+            assert.equal(report.fractionLost, fakeRemoteInboundStat.fractionLost);
             assert.equal(report.packetsReceived, fakeOutboundStat.packetsReceived);
             assert.equal(report.packetsSent, fakeOutboundStat.packetsSent);
             assert.equal(report.audioInputLevel, normalizeAudioLevel(fakeLocalAudioStat.audioLevel));
@@ -456,6 +465,7 @@ describe('getStats', function() {
           bytesReceived: 100,
           packetsLost: 10,
           packetsReceived: 25,
+          fractionLost: 0.1,
           jitter: 0.03,
           roundTripTime: 2
         },
@@ -507,6 +517,7 @@ describe('getStats', function() {
             assert.equal(report.bytesReceived, fakeInbound.bytesReceived);
             assert.equal(report.packetsReceived, fakeInbound.packetsReceived);
             assert.equal(report.packetsLost, fakeInbound.packetsLost);
+            assert.equal(report.fractionLost, fakeInbound.fractionLost);
             assert.equal(report.jitter, Math.round(fakeInbound.jitter * 1000));
             assert.equal(report.roundTripTime, Math.round(fakeInbound.roundTripTime * 1000));
             assert.equal(report.framesEncoded, fakeOutbound.framesEncoded);
