@@ -101,6 +101,18 @@ describe('LocalAudioTrackStoppedAlert', () => {
     assert.deepStrictEqual(alerts(), []);
   });
 
+  it('watches a LocalAudioTrack published while reconnecting when the LocalParticipant reconnects', () => {
+    detector = new LocalAudioTrackStoppedAlert(manager, localParticipant);
+    const publication = makePublication('MT0', { isEndedUnexpectedly: true });
+    localParticipant.audioTracks.set('MT0', publication);
+    assert.deepStrictEqual(alerts(), []);
+
+    localParticipant.emit('reconnected');
+    assert.deepStrictEqual(alerts(), ['local-audio-track-stopped error PA0 MT0 audio']);
+    localParticipant.emit('reconnected');
+    assert.strictEqual(publication.track.listenerCount('endedUnexpectedlyChanged'), 1);
+  });
+
   it('ignores LocalVideoTracks', () => {
     detector = new LocalAudioTrackStoppedAlert(manager, localParticipant);
     const publication = makePublication('MT0', { kind: 'video', isEndedUnexpectedly: true });
@@ -126,6 +138,7 @@ describe('LocalAudioTrackStoppedAlert', () => {
     detector.stop();
     assert.strictEqual(publication.track.listenerCount('endedUnexpectedlyChanged'), 0);
     assert.strictEqual(localParticipant.listenerCount('trackPublished'), 0);
+    assert.strictEqual(localParticipant.listenerCount('reconnected'), 0);
     assert.strictEqual(localParticipant._signaling.listenerCount('trackRemoved'), 0);
     setIsEndedUnexpectedly(publication, false);
     assert.deepStrictEqual(alerts(), ['local-audio-track-stopped error PA0 MT0 audio']);

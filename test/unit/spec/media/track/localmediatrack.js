@@ -187,6 +187,37 @@ const { defer } = require('../../../../../lib/util');
         sinon.assert.calledOnce(changed);
       });
 
+      it('stays false when restarting fails after the application stopped the track', async () => {
+        let rejectGetUserMedia;
+        createTrack({
+          getUserMedia: () => new Promise((resolve, reject) => { rejectGetUserMedia = reject; }),
+          isCreatedByCreateLocalTracks: true
+        });
+        const promise = track.restart().catch(() => {});
+        track.stop();
+        rejectGetUserMedia(new Error('foo'));
+        await promise;
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.notCalled(changed);
+      });
+
+      it('stays false when restarting fails after a later restart succeeded', async () => {
+        const rejects = [];
+        let getUserMediaCalls = 0;
+        createTrack({
+          getUserMedia: constraints => ++getUserMediaCalls === 1
+            ? new Promise((resolve, reject) => rejects.push(reject))
+            : fakeGetUserMedia(constraints),
+          isCreatedByCreateLocalTracks: true
+        });
+        const promise = track.restart().catch(() => {});
+        await track.restart();
+        rejects[0](new Error('foo'));
+        await promise;
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.notCalled(changed);
+      });
+
       it('stays false when a live track is restarted', async () => {
         await createTrack({ isCreatedByCreateLocalTracks: true }).restart();
         assert.strictEqual(track._isEndedUnexpectedly, false);
