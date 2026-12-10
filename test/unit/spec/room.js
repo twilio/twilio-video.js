@@ -467,11 +467,11 @@ describe('Room', () => {
       assert.strictEqual(peerConnectionManager.listenerCount('peerConnectionCreated'), 0);
     });
 
-    it('evaluates network quality and transport from the RoomSignaling\'s stats until it disconnects', () => {
+    it('evaluates network quality, audio levels and transport from the RoomSignaling\'s stats until it disconnects', () => {
       const statsPoller = new EventEmitter();
       signaling._statsPoller = statsPoller;
       room = new Room(localParticipant, signaling, options, manager);
-      assert.strictEqual(statsPoller.listenerCount('stats'), 2);
+      assert.strictEqual(statsPoller.listenerCount('stats'), 3);
       signaling.preempt('disconnected');
       assert.strictEqual(statsPoller.listenerCount('stats'), 0);
     });
