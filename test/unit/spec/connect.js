@@ -452,6 +452,35 @@ describe('connect', () => {
       }
     });
 
+    it('publishes a warning raised while connecting to Insights before connect resolves', async () => {
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const changed = sinon.stub(telemetry.qualityAlerts, 'changed');
+      let room;
+      try {
+        const signalingConnected = defer();
+        const roomSignaling = Object.assign(new RoomSignaling(), { mediaRegion: 'us1', iceConnectionState: 'checking' });
+        const mockSignaling = new Signaling();
+        mockSignaling.connect = () => Promise.resolve(() => signalingConnected.promise);
+        const promise = connect(token, connectOptions(mockSignaling));
+        await new Promise(resolve => setImmediate(resolve));
+        clock.tick(10000);
+        sinon.assert.calledOnce(changed);
+        const [currentAlerts, previousAlerts] = changed.args[0];
+        assert.deepStrictEqual(currentAlerts.map(({ alertType, severity }) => `${alertType} ${severity}`), ['connection-slow warning']);
+        assert.deepStrictEqual(previousAlerts, []);
+
+        signalingConnected.resolve(roomSignaling);
+        room = await promise;
+        sinon.assert.calledOnce(changed);
+      } finally {
+        if (room) {
+          room.disconnect();
+        }
+        changed.restore();
+        clock.restore();
+      }
+    });
+
     it('is stopped when connecting fails', async () => {
       const [, onSignalingConnected, stop] = spies;
       const mockSignaling = new Signaling();
