@@ -1551,6 +1551,48 @@ describe('getStats', function() {
         assert.equal(activeIceCandidatePair.state, 'in-progress');
       });
     });
+
+    context('when more than one RTCIceCandidate pair is nominated', () => {
+      function fakeStats(transportOrSelected) {
+        const stats = {
+          oldPair: { id: 'oldPair', type: 'candidate-pair', nominated: true, localCandidateId: 'oldLocal', remoteCandidateId: 'remote', state: 'succeeded' },
+          newPair: { id: 'newPair', type: 'candidate-pair', nominated: true, localCandidateId: 'newLocal', remoteCandidateId: 'remote', state: 'succeeded' },
+          oldLocal: { id: 'oldLocal', type: 'local-candidate', candidateType: 'relay', protocol: 'udp', relayProtocol: 'tls' },
+          newLocal: { id: 'newLocal', type: 'local-candidate', candidateType: 'host', protocol: 'udp' },
+          remote: { id: 'remote', type: 'remote-candidate', candidateType: 'host', protocol: 'udp' }
+        };
+        if (transportOrSelected === 'transport') {
+          stats.transport = { id: 'transport', type: 'transport', selectedCandidatePairId: 'newPair' };
+        } else if (transportOrSelected === 'selected') {
+          stats.newPair.selected = true;
+        }
+        return new Map(Object.entries(stats));
+      }
+
+      [
+        ['chrome', 'chromeFakeStats', { testForChrome: true }],
+        ['safari', 'chromeFakeStats', { testForSafari: true }],
+        ['firefox', 'firefoxFakeStats', { testForFirefox: true }]
+      ].forEach(([browser, fakeStatsKey, options]) => {
+        it(`uses the transport's selected pair in ${browser}`, async () => {
+          const peerConnection = new FakeRTCPeerConnection({ [fakeStatsKey]: fakeStats('transport') });
+          const { activeIceCandidatePair } = await getStats(peerConnection, Object.assign({ log: new FakeLogger() }, options));
+          assert.equal(activeIceCandidatePair.localCandidate.candidateType, 'host');
+        });
+
+        it(`uses the pair marked as selected in ${browser}`, async () => {
+          const peerConnection = new FakeRTCPeerConnection({ [fakeStatsKey]: fakeStats('selected') });
+          const { activeIceCandidatePair } = await getStats(peerConnection, Object.assign({ log: new FakeLogger() }, options));
+          assert.equal(activeIceCandidatePair.localCandidate.candidateType, 'host');
+        });
+
+        it(`uses the first nominated pair in ${browser} if none is reported as selected`, async () => {
+          const peerConnection = new FakeRTCPeerConnection({ [fakeStatsKey]: fakeStats() });
+          const { activeIceCandidatePair } = await getStats(peerConnection, Object.assign({ log: new FakeLogger() }, options));
+          assert.equal(activeIceCandidatePair.localCandidate.candidateType, 'relay');
+        });
+      });
+    });
   });
 });
 
