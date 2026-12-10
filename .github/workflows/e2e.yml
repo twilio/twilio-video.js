@@ -5,6 +5,12 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to run against.
+        type: choice
+        options: [prod, stage, both]
+        default: prod
   workflow_call:
     inputs:
       topologies:
@@ -47,8 +53,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # PRs run prod only. Stage runs on master pushes and in the daily healthcheck (group, chrome, stable).
-        environment: ${{ fromJSON(github.event_name == 'pull_request' && '["prod"]' || '["stage", "prod"]') }}
+        # PRs run prod only, and so do manual runs unless the environment input picks stage or both.
+        # Master pushes and the daily healthcheck (group, chrome, stable) leave the input unset and run both.
+        environment: >-
+          ${{ fromJSON(
+          inputs.environment == 'stage' && '["stage"]' ||
+          inputs.environment == 'both' && '["stage", "prod"]' ||
+          (inputs.environment == 'prod' || github.event_name == 'pull_request') && '["prod"]' ||
+          '["stage", "prod"]'
+          ) }}
         topology: ${{ fromJSON(inputs.topologies || '["group", "peer-to-peer"]') }}
         browser: ${{ fromJSON(inputs.browsers || '["chrome", "firefox"]') }}
         bver: ${{ fromJSON(inputs.bvers || '["stable", "beta", "unstable"]') }}
