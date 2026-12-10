@@ -105,6 +105,7 @@ require('./spec/qualityalerts/mediaconnectionalerts');
 require('./spec/qualityalerts/networkqualityalerts');
 require('./spec/qualityalerts/qualityalertmanager');
 require('./spec/qualityalerts/transportalerts');
+require('./spec/insights/events/qualityalerts');
 require('./spec/insights/statsmonitor');
 require('./spec/stats/statspoller');
 require('./spec/stats/icereport');

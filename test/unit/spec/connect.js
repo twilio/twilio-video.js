@@ -26,6 +26,7 @@ const Signaling = require('../../../lib/signaling');
 const RoomSignaling = require('../../../lib/signaling/room');
 const ConnectionSlowAlert = require('../../../lib/qualityalerts/connectionslowalert');
 const QualityAlertManager = require('../../../lib/qualityalerts/qualityalertmanager');
+const telemetry = require('../../../lib/insights/telemetry');
 
 const { FakeMediaStreamTrack, fakeGetUserMedia } = require('../../lib/fakemediastream');
 
@@ -362,6 +363,21 @@ describe('connect', () => {
       mockSignaling.connect = () => Promise.reject(new Error('foo'));
       await assert.rejects(connect(token, { signaling: function() { return mockSignaling; }, createLocalTracks: () => Promise.resolve([]), iceServers: [], insights: false, tracks: [] }));
       sinon.assert.calledOnce(stop);
+    });
+
+    it('publishes the changes of the QualityAlertManager to Insights', async () => {
+      const changed = sinon.stub(telemetry.qualityAlerts, 'changed');
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.resolve(() => new RoomSignaling());
+      const room = await connect(token, { signaling: function() { return mockSignaling; }, createLocalTracks: () => Promise.resolve([]), iceServers: [], insights: false, tracks: [] });
+      try {
+        room._qualityAlertManager.raise({ alertType: 'high-rtt', severity: 'warning' });
+        sinon.assert.calledOnce(changed);
+        sinon.assert.calledWithExactly(changed, room.qualityAlerts, []);
+      } finally {
+        room.disconnect();
+        changed.restore();
+      }
     });
   });
 
