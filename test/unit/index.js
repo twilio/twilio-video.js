@@ -97,6 +97,8 @@ require('./spec/util/twilioerror');
 require('./spec/webaudio/audiocontext');
 
 require('./spec/qualityalerts/connectionslowalert');
+require('./spec/qualityalerts/constantaudiolevelalerts');
+require('./spec/qualityalerts/findtrack');
 require('./spec/qualityalerts/hysteresis');
 require('./spec/qualityalerts/localaudiotrackstoppedalert');
 require('./spec/qualityalerts/mediaconnectionalerts');
