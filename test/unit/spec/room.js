@@ -6,6 +6,7 @@ const sinon = require('sinon');
 
 const Room = require('../../../lib/room');
 const QualityAlertManager = require('../../../lib/qualityalerts/qualityalertmanager');
+const SpeakingWhileMutedAlert = require('../../../lib/qualityalerts/speakingwhilemutedalert');
 const LocalParticipant = require('../../../lib/localparticipant');
 const ParticipantSignaling = require('../../../lib/signaling/participant');
 const LocalParticipantSignaling = require('../../../lib/signaling/v2/localparticipant');
@@ -406,6 +407,22 @@ describe('Room', () => {
       manager.raise(alert);
       localParticipantSignaling.emit('trackRemoved', { sid: 'MT000' });
       assert.deepStrictEqual(room.qualityAlerts, []);
+    });
+
+    [true, false].forEach(speakingWhileMutedAlert => {
+      it(`${speakingWhileMutedAlert ? 'creates and stops' : 'does not create'} the speaking-while-muted detector when ConnectOptions.speakingWhileMutedAlert is ${speakingWhileMutedAlert}`, () => {
+        const stop = sinon.spy(SpeakingWhileMutedAlert.prototype, 'stop');
+        try {
+          const localParticipantSignaling = new LocalParticipantSignaling('PAXXX', 'client');
+          const localParticipant = new LocalParticipant(localParticipantSignaling, [], { log });
+          const signaling = new RoomSignaling(localParticipantSignaling, 'RM123', 'foo');
+          room = new Room(localParticipant, signaling, Object.assign({ speakingWhileMutedAlert }, options), manager);
+          signaling.disconnect();
+          sinon.assert.callCount(stop, speakingWhileMutedAlert ? 1 : 0);
+        } finally {
+          stop.restore();
+        }
+      });
     });
 
     it('raises local-audio-track-stopped for a LocalAudioTrack that ends unexpectedly, until the Room disconnects', () => {
