@@ -16,6 +16,7 @@ require('./spec/localtracks');
 require('./spec/localtrackpublication');
 require('./spec/noisecancellation');
 require('./spec/preflight');
+require('./spec/qualityalerts');
 require('./spec/rest');
 require('./spec/room');
 require('./spec/util/insightspublisher');
