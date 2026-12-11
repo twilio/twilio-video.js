@@ -358,6 +358,14 @@ describe('connect', () => {
       room.disconnect();
     });
 
+    it('defaults ConnectOptions.speakingWhileMutedAlert to false', async () => {
+      const mockSignaling = new Signaling();
+      mockSignaling.connect = () => Promise.resolve(() => new RoomSignaling());
+      const room = await connect(token, { signaling: function() { return mockSignaling; }, createLocalTracks: () => Promise.resolve([]), iceServers: [], insights: false, tracks: [] });
+      assert.strictEqual(room._options.speakingWhileMutedAlert, false);
+      room.disconnect();
+    });
+
     it('stops the QualityAlertManager when connecting fails', async () => {
       const mockSignaling = new Signaling();
       mockSignaling.connect = () => Promise.reject(new Error('foo'));

@@ -453,6 +453,7 @@ function useConnectionOptions() {
     maxAudioBitrate: Number('13000'),
     preferredAudioCodecs: [{  codec: 'opus', dtx: false }],
     preferredVideoCodecs: [{ codec: 'VP8', simulcast: false }],
+    speakingWhileMutedAlert: true,
   };
   return connectionOptions;
 }

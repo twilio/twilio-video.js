@@ -241,6 +241,7 @@ export interface ConnectOptions extends MediaImplementationOptions {
   networkQuality?: boolean | NetworkQualityConfiguration;
   notifyWarnings?: Array<NotifyWarning>;
   region?: string;
+  speakingWhileMutedAlert?: boolean;
   preferredAudioCodecs?: Array<AudioCodec | AudioCodecSettings | OpusCodecSettings>;
   preferredVideoCodecs?: Array<VideoCodec | VideoCodecSettings | VP8CodecSettings> | VideoEncodingMode;
 
