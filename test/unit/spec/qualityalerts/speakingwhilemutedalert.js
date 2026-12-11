@@ -273,15 +273,35 @@ describe('SpeakingWhileMutedAlert', () => {
     assert.deepStrictEqual(alerts(), []);
   });
 
-  it('starts reading when a disabled LocalAudioTrack is published, or after reconnecting', () => {
+  it('starts reading when an already disabled LocalAudioTrack is published, and raises the alert', () => {
+    createDetector();
+    const track = makeTrack('0', { isEnabled: false });
+    publish(track);
+    assert.deepStrictEqual(sourceTracks(), track.mediaStreamTrack.clones);
+    assert.strictEqual(track.mediaStreamTrack.clones.length, 1);
+    samples(3, SPEECH);
+    assert.deepStrictEqual(alerts(), ['speaking-while-muted warning PA0 null null']);
+  });
+
+  it('keeps reading the same LocalAudioTrack, and keeps the alert, when another disabled LocalAudioTrack is published', () => {
+    const track = makeTrack('0', { isEnabled: false });
+    publish(track);
+    createDetector();
+    samples(3, SPEECH);
+    publish(makeTrack('1', { isEnabled: false }));
+    sinon.assert.calledOnce(AudioContext);
+    assert.deepStrictEqual(sourceTracks(), track.mediaStreamTrack.clones);
+    sinon.assert.notCalled(track.mediaStreamTrack.clones[0].stop);
+    assert.deepStrictEqual(alerts(), ['speaking-while-muted warning PA0 null null']);
+  });
+
+  it('starts reading after reconnecting', () => {
     createDetector();
     const track = makeTrack('0', { isEnabled: false });
     localParticipant._tracks.set(track.id, track);
     localParticipant.audioTracks.set('MT0', { track, trackSid: 'MT0' });
     localParticipant.emit('reconnected');
-    assert.strictEqual(sourceTracks().length, 1);
-    publish(makeTrack('1', { isEnabled: false }));
-    assert.strictEqual(sourceTracks().length, 1);
+    assert.deepStrictEqual(sourceTracks(), track.mediaStreamTrack.clones);
   });
 
   it('resumes the AudioContext at each sample while it is not running, counting those samples as without speech', () => {
