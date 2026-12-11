@@ -144,7 +144,15 @@ function SafariWebDriverLauncher(baseBrowserDecorator, logger) {
 
   this._start = url => {
     const pending = request('POST', `${driverUrl}/session`, {
-      capabilities: { alwaysMatch: { browserName: 'safari' } }
+      capabilities: {
+        alwaysMatch: {
+          browserName: 'safari',
+          // NOTE: Matches the Chrome and Firefox launchers' autoplay settings.
+          // Documented for media elements; it also lets AudioContexts start
+          // without a user gesture.
+          'webkit:alwaysAllowAutoplay': true
+        }
+      }
     }).then(({ sessionId }) => `${driverUrl}/session/${sessionId}`);
     session = pending;
 
