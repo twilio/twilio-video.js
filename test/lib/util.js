@@ -58,6 +58,11 @@ async function createFileAudioMedia(url) {
   if (!audioContext) {
     return null;
   }
+  // NOTE: Safari starts an AudioContext suspended when no user gesture created
+  // it, and a suspended AudioContext produces a silent track.
+  if (audioContext.state === 'suspended') {
+    await audioContext.resume();
+  }
   const arrayBuffer = await getArrayBufferForFile(url);
   const audioData = await decodeAudioFromArrayBuffer(arrayBuffer);
   return createAudioMediaFromAudioData(audioData);
