@@ -16,7 +16,8 @@ const {
   waitToGoOnline,
   smallVideoConstraints,
   waitFor,
-  waitOnceForRoomEvent
+  waitOnceForRoomEvent,
+  waitUntil
 } = require('../../../lib/util');
 
 const DockerProxyClient = require('../../../../docker/dockerProxyClient');
@@ -170,6 +171,129 @@ describe('VIDEO-8315: IceConnectionMonitor Test', function() {
 
     // wait upto a minute for media flow to begin again.
     await waitForMediaFlow(room, true, 60000);
+  });
+});
+
+describe('Call Quality Alerts: ice-connectivity-lost', function() {
+  this.timeout(8 * ONE_MINUTE);
+  this.retries(2);
+  const dockerAPI = new DockerProxyClient();
+  let isRunningInsideDocker = false;
+  let room;
+  let sid;
+
+  before(async () => {
+    isRunningInsideDocker = await dockerAPI.isDocker();
+  });
+
+  beforeEach(function() {
+    // NOTE: A Participant alone in a Peer-to-Peer Room has no media connection.
+    if (!isRunningInsideDocker || defaults.topology === 'peer-to-peer') {
+      this.skip();
+    }
+  });
+
+  afterEach(async () => {
+    // NOTE: Restore the network first, so that completing the Room can reach
+    // the REST API.
+    if (isRunningInsideDocker && defaults.topology !== 'peer-to-peer') {
+      await waitFor(dockerAPI.resetNetwork(), 'reset network after each', RESET_NETWORK_TIMEOUT);
+    }
+    if (room) {
+      room.disconnect();
+    }
+    if (sid) {
+      await completeRoom(sid);
+    }
+    room = sid = null;
+  });
+
+  it('is raised while the network is down, held while reconnecting, and cleared when the media connection recovers', async () => {
+    await waitFor(dockerAPI.resetNetwork(), 'reset network', RESET_NETWORK_TIMEOUT);
+    await waitToGoOnline();
+    const currentNetworks = await readCurrentNetworks(dockerAPI);
+    sid = await createRoom(randomName(), defaults.topology);
+    room = await connect(await getToken('Alice'), Object.assign({ audio: true, fake: true, name: sid }, defaults));
+    await waitForMediaFlow(room, true);
+    const findAlert = () => room.qualityAlerts.find(({ alertType }) => alertType === 'ice-connectivity-lost');
+    const isRaised = () => !!findAlert();
+    assert(!isRaised());
+    const changedStates = [];
+    room.on('qualityAlertsChanged', () => changedStates.push(room.state));
+
+    await waitFor(currentNetworks.map(({ Id: networkId }) => dockerAPI.disconnectFromNetwork(networkId)), `disconnect from all networks: ${sid}`);
+    await waitToGoOffline();
+    // NOTE: Stop waiting if the Room disconnects, which freezes its alerts.
+    await waitUntil(() => isRaised() || room.state === 'disconnected', `ice-connectivity-lost to be raised: ${sid}`, ONE_MINUTE);
+    assert.notStrictEqual(room.state, 'disconnected');
+    const alert = findAlert();
+    assert.strictEqual(alert.severity, 'warning');
+    assert.strictEqual(alert.participantSid, null);
+    await waitUntil(() => room.state !== 'connected', `Room to start reconnecting: ${sid}`, ONE_MINUTE);
+    assert.strictEqual(room.state, 'reconnecting');
+
+    await waitFor(currentNetworks.map(({ Id: networkId }) => dockerAPI.connectToNetwork(networkId)), `reconnect to original networks: ${sid}`);
+    await waitToGoOnline();
+    await waitUntil(() => !isRaised() || room.state === 'disconnected', `ice-connectivity-lost to be cleared: ${sid}`, 2 * ONE_MINUTE);
+    assert.notStrictEqual(room.state, 'disconnected');
+    await waitForMediaFlow(room, true, ONE_MINUTE);
+    assert.strictEqual(room.state, 'connected');
+    assert(!changedStates.includes('reconnecting'), `qualityAlertsChanged was emitted while reconnecting: ${changedStates}`);
+  });
+});
+
+describe('Call Quality Alerts: media-connection-tcp-tls and turn-relay-in-use', function() {
+  this.timeout(5 * ONE_MINUTE);
+  this.retries(2);
+  const dockerAPI = new DockerProxyClient();
+  let isRunningInsideDocker = false;
+  let isUdpBlocked = false;
+  let room;
+  let sid;
+
+  before(async () => {
+    isRunningInsideDocker = await dockerAPI.isDocker();
+  });
+
+  beforeEach(function() {
+    // NOTE: A Participant alone in a Peer-to-Peer Room has no media connection.
+    if (!isRunningInsideDocker || defaults.topology === 'peer-to-peer') {
+      this.skip();
+    }
+  });
+
+  afterEach(async () => {
+    if (room) {
+      room.disconnect();
+    }
+    try {
+      // NOTE: Completing the Room uses TCP, so it works while UDP is blocked.
+      if (sid) {
+        await completeRoom(sid);
+      }
+    } finally {
+      room = sid = null;
+      if (isUdpBlocked) {
+        isUdpBlocked = false;
+        await dockerAPI.unblockUdp();
+      }
+    }
+  });
+
+  it('are raised when UDP is blocked and media goes over TCP or TLS', async () => {
+    // NOTE: Set first, so that afterEach unblocks a block that failed partway.
+    isUdpBlocked = true;
+    await dockerAPI.blockUdp();
+    sid = await createRoom(randomName(), defaults.topology);
+    room = await connect(await getToken('Alice'), Object.assign({ audio: true, fake: true, name: sid }, defaults));
+    const findAlert = alertType => room.qualityAlerts.find(alert => alert.alertType === alertType);
+    await waitUntil(() => !!findAlert('media-connection-tcp-tls'), `media-connection-tcp-tls to be raised: ${sid}`, 2 * ONE_MINUTE);
+    await waitUntil(() => !!findAlert('turn-relay-in-use'), `turn-relay-in-use to be raised: ${sid}`, ONE_MINUTE);
+    ['media-connection-tcp-tls', 'turn-relay-in-use'].forEach(alertType => {
+      const alert = findAlert(alertType);
+      assert.strictEqual(alert.severity, 'warning', alertType);
+      assert.strictEqual(alert.participantSid, null, alertType);
+    });
   });
 });
 

@@ -49,6 +49,8 @@ class DockerProxyServer {
       { endpoint: '/isDocker', handleRequest: '_isDocker' },
       { endpoint: '/blockIpRanges/:protocols/:ipRanges', handleRequest: '_blockIpRanges' },
       { endpoint: '/unblockIpRanges/:protocols/:ipRanges', handleRequest: '_unblockIpRanges' },
+      { endpoint: '/blockUdp', handleRequest: '_blockUdp' },
+      { endpoint: '/unblockUdp', handleRequest: '_unblockUdp' },
       { endpoint: '/getCurrentContainerId', handleRequest: '_getCurrentContainerId' },
       { endpoint: '/getContainers', handleRequest: '_getContainers' },
       { endpoint: '/getActiveInterface', handleRequest: '_getActiveInterface' },
@@ -123,6 +125,24 @@ class DockerProxyServer {
       ipRanges.split(','));
   }
 
+  // drops UDP other than DNS and loopback, so that media falls back to TCP or TLS
+  _udpRules(modifier) {
+    return [
+      `sudo iptables --${modifier} OUTPUT --protocol udp ! --out-interface lo ! --destination-port 53 --jump DROP`,
+      `sudo iptables --${modifier} INPUT --protocol udp ! --in-interface lo ! --source-port 53 --jump DROP`
+    ];
+  }
+
+  _blockUdp() {
+    return this._runCommand(this._udpRules('insert').join(' && '));
+  }
+
+  // NOTE: Deletes each rule on its own and ignores a missing one, so that this
+  // also undoes a block that was only partly applied.
+  _unblockUdp() {
+    return this._runCommand(this._udpRules('delete').map(rule => `(${rule} || true)`).join(' && '));
+  }
+
   // resets network to default state
   async _resetNetwork() {
     try {
@@ -146,13 +166,26 @@ class DockerProxyServer {
     });
   }
 
-  async _getCurrentContainerId() {
+  _getCurrentContainerId() {
     if (!this._containerId) {
-      const cmd = 'cat /proc/self/cgroup | grep "pids:/" | sed \'s/\\([0-9]*\\):pids:\\/docker\\///g\'';
-      const output = await this._runCommand(cmd);
-      const containerId = output.replace('\n', '');
+      // NOTE: Under cgroup v2, /proc/self/cgroup is just "0::/", so read the id
+      // from the mounts that docker sets up, then fall back to cgroup v1 and to
+      // the hostname, which docker sets to the short container id.
+      const { readFileSync } = require('fs');
+      const match = (file, pattern) => {
+        try {
+          const found = readFileSync(file, 'utf8').match(pattern);
+          return found && found[1];
+        } catch {
+          return null;
+        }
+      };
+      const hostname = require('os').hostname();
+      const containerId = match('/proc/self/mountinfo', /\/containers\/([0-9a-f]{64})/)
+        || match('/proc/self/cgroup', /pids:\/docker\/([0-9a-f]{64})/)
+        || (/^[0-9a-f]{12}$/.test(hostname) ? hostname : '');
       this._containerId = containerId;
-      return { containerId };
+      return Promise.resolve({ containerId });
     }
     return Promise.resolve({ containerId: this._containerId });
 
