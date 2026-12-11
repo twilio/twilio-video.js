@@ -91,7 +91,8 @@ describe('preflight', function() {
 
     preflight.on('failed', error => {
       console.log('failed:', error);
-      deferred.reject(error);
+      // NOTE: CI doesn't capture console output, so list the steps reached here.
+      deferred.reject(new Error(`${error.message} (progress: ${progressReceived.join(', ') || 'none'})`));
     });
 
     preflight.on('warning', (name, text) => {
