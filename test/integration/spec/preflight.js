@@ -5,7 +5,6 @@ const runPreflight = require('../../../es5/index').runPreflight;
 const getToken = require('../../lib/token');
 const defaults = require('../../lib/defaults');
 const { randomName } = require('../../lib/util');
-const { isSafari } = require('../../lib/guessbrowser');
 
 const expectedProgress = [
   'mediaAcquired',
@@ -13,12 +12,9 @@ const expectedProgress = [
   'mediaSubscribed',
   'iceConnected',
   'mediaStarted',
-  'peerConnectionConnected'
+  'peerConnectionConnected',
+  'dtlsConnected'
 ];
-
-if (!isSafari) {
-  expectedProgress.push('dtlsConnected');
-}
 
 function assertProgressEvents(progressEvents) {
   progressEvents.forEach(({ duration, name }) => {
