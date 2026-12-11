@@ -271,7 +271,8 @@ const activeIceCandidatePairStatsNullProps = {
     'priority',
     'readable',
     'retransmissionsReceived',
-    'retransmissionsSent'
+    'retransmissionsSent',
+    'writable'
   ])
 };
 

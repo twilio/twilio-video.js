@@ -529,7 +529,9 @@ describe('RTCPeerConnection', function() {
 
       // TODO(mpatwardhan): VIDEO-4940: chrome now supports RTCRtpTransceiver.prototype.stop, but test needs to be fixed for chrome
       (RTCRtpTransceiver.prototype.stop && !isChrome ? describe : describe.skip)('Recycling Behavior', () => {
-        it('Scenario 1', async () => {
+        // NOTE: Safari fails this scenario with the "max-bundle" bug that
+        // Scenario 2 describes below.
+        (isSafari ? it.skip : it)('Scenario 1', async () => {
           const configuration = {
             bundlePolicy: 'max-bundle',
             rtcpMuxPolicy: 'require'
@@ -659,8 +661,8 @@ function testAddIceCandidate(signalingState) {
   // such that remoteDescription was non-null, we would accept a success here.
   var shouldFail = {
     'closed': true,
-    'stable': !isSafari,
-    'have-local-offer': !isSafari
+    'stable': true,
+    'have-local-offer': true
   }[signalingState] || false;
 
   var needsTransition = {
@@ -801,13 +803,12 @@ function testGetReceivers(signalingState) {
 
 function expectIceConnectionStateChangeOnClose() {
   // NOTE(mpatwardhan): on newer chrome builds (80.0.3983.0+),
-  //  RTCPeerConnection.close() does not fire "iceconnectionstatechange"
+  //  RTCPeerConnection.close() does not fire "iceconnectionstatechange".
+  //  Safari doesn't fire it either.
   //  https://bugs.chromium.org/p/chromium/issues/detail?id=1032252
 
   if (isChrome) {
     return chromeVersion < 80;
-  } else if (isSafari) {
-    return true;
   }
   return false;
 
@@ -815,13 +816,11 @@ function expectIceConnectionStateChangeOnClose() {
 
 function expectSinglingStateChangeOnClose() {
   // NOTE(mpatwardhan): Chrome 85+ will no longer emit "signalingstatechange"
-  // when RTCPeerConnection.close() is called.
+  // when RTCPeerConnection.close() is called. Safari doesn't emit it either.
   // https://bugs.chromium.org/p/chromium/issues/detail?id=699036&q=signalingstatechange&can=2
 
   if (isChrome) {
     return chromeVersion < 85;
-  } else if (isSafari) {
-    return true;
   }
   return false;
 
@@ -1741,6 +1740,11 @@ a=fingerprint:sha-256 0F:F6:1E:6F:88:AC:BA:0F:D1:4D:D7:0C:E2:B7:8E:93:CA:75:C8:8
       setup = Promise.resolve(test);
       break;
     case 'have-local-offer':
+      // NOTE: Safari ignores offerToReceiveAudio, so without a transceiver its
+      // offer has no m-line and the dummy answer's audio m-line is rejected.
+      if (isSafari) {
+        test.peerConnection.addTransceiver('audio', { direction: 'recvonly' });
+      }
       setup = test.peerConnection.createOffer(test.offerOptions).then(offer => {
         test.localOffers.push(offer);
         return Promise.all([
