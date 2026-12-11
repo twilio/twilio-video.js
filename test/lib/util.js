@@ -49,6 +49,30 @@ async function getArrayBufferForFile(url) {
   return response.arrayBuffer();
 }
 
+// NOTE: Safari keeps an AudioContext suspended without a user gesture, and a
+// suspended AudioContext produces a silent track. Fail with its state instead.
+function waitForAudioContextRunning(timeoutMs) {
+  if (audioContext.state === 'running') {
+    return Promise.resolve();
+  }
+  // resume() may never settle without a gesture, so don't await it.
+  audioContext.resume().catch(() => {});
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      audioContext.removeEventListener('statechange', onStateChange);
+      reject(new Error(`AudioContext is ${audioContext.state}`));
+    }, timeoutMs);
+    function onStateChange() {
+      if (audioContext.state === 'running') {
+        clearTimeout(timer);
+        audioContext.removeEventListener('statechange', onStateChange);
+        resolve();
+      }
+    }
+    audioContext.addEventListener('statechange', onStateChange);
+  });
+}
+
 /**
  * Create a media source and track for a file at the given URL.
  * @param {string} url
@@ -58,6 +82,7 @@ async function createFileAudioMedia(url) {
   if (!audioContext) {
     return null;
   }
+  await waitForAudioContextRunning(5 * second);
   const arrayBuffer = await getArrayBufferForFile(url);
   const audioData = await decodeAudioFromArrayBuffer(arrayBuffer);
   return createAudioMediaFromAudioData(audioData);
