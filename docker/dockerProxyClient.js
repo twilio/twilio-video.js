@@ -59,6 +59,22 @@ class DockerProxyClient {
   }
 
   /**
+   * Drop UDP other than DNS, so that media falls back to TCP or TLS.
+   * @returns {Promise<void>}
+   */
+  blockUdp() {
+    return this._makeRequest('blockUdp');
+  }
+
+  /**
+   * Undo {@link DockerProxyClient#blockUdp}.
+   * @returns {Promise<void>}
+   */
+  unblockUdp() {
+    return this._makeRequest('unblockUdp');
+  }
+
+  /**
    * @returns {Promise<{containerId: string}>} - Resolves to object containing containerId.
    */
   getCurrentContainerId() {
