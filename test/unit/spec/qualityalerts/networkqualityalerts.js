@@ -137,6 +137,26 @@ describe('NetworkQualityAlerts', () => {
     assert.deepStrictEqual(alertTypes(), ['high-rtt PA1 MT1 video']);
   });
 
+  it('skips a simulcast layer that sent no packets since the previous sample', () => {
+    emitSamples(5, i => ({
+      pc1: { localVideoTrackStats: [
+        { trackSid: 'MT1', ssrc: '1', packetsSent: i * 100, roundTripTime: 100, jitter: 10, fractionLost: 0 },
+        { trackSid: 'MT1', ssrc: '2', packetsSent: 100, roundTripTime: 400, jitter: 50, fractionLost: 0.2 }
+      ] }
+    }));
+    assert.deepStrictEqual(alertTypes(), []);
+  });
+
+  it('clears a LocalTrack\'s alerts after 5 samples in which none of its simulcast layers sent packets', () => {
+    emitSamples(4, i => ({ pc1: { localVideoTrackStats: [{ trackSid: 'MT1', ssrc: '1', packetsSent: i * 100, roundTripTime: 400 }] } }));
+    assert.deepStrictEqual(alertTypes(), ['high-rtt PA1 MT1 video']);
+    const paused = () => ({ pc1: { localVideoTrackStats: [{ trackSid: 'MT1', ssrc: '1', packetsSent: 400, roundTripTime: 400 }] } });
+    emitSamples(4, paused);
+    assert.deepStrictEqual(alertTypes(), ['high-rtt PA1 MT1 video']);
+    emitStats(paused());
+    assert.deepStrictEqual(alertTypes(), []);
+  });
+
   it('keeps a Track\'s alerts when a sample has no value for the metric', () => {
     const jittery = () => ({ pc1: { remoteAudioTrackStats: [{ trackSid: 'MT2', ssrc: '2', jitter: 50 }] } });
     emitSamples(3, jittery);
