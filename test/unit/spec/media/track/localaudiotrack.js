@@ -149,6 +149,33 @@ describe('LocalAudioTrack with noise cancellation', () => {
       assert.strictEqual(track._isEndedUnexpectedly, true);
     });
 
+    it('becomes true when the new source MediaStreamTrack ends before the restart watches it', async () => {
+      const { reacquireTrack } = noiseCancellation;
+      noiseCancellation.reacquireTrack = function(reacquire) {
+        return reacquireTrack.call(this, () => reacquire().then(sourceTrack => {
+          sourceTrack.stop();
+          return sourceTrack;
+        }));
+      };
+      await track.restart();
+      assert.strictEqual(track._isEndedUnexpectedly, true);
+    });
+
+    it('stays false when the application stops the track while the restart is pending', async () => {
+      const changed = sinon.spy();
+      track.on('endedUnexpectedlyChanged', changed);
+      const { _trackSender: trackSender } = track;
+      const { setMediaStreamTrack } = trackSender;
+      trackSender.setMediaStreamTrack = mediaStreamTrack => {
+        track.stop();
+        return setMediaStreamTrack.call(trackSender, mediaStreamTrack);
+      };
+      await track.restart();
+      assert.strictEqual(noiseCancellation.sourceTrack.readyState, 'ended');
+      assert.strictEqual(track._isEndedUnexpectedly, false);
+      sinon.assert.notCalled(changed);
+    });
+
     it('stays false when the application stops the track, which stops the source MediaStreamTrack', () => {
       const changed = sinon.spy();
       track.on('endedUnexpectedlyChanged', changed);

@@ -218,6 +218,38 @@ const { defer } = require('../../../../../lib/util');
         sinon.assert.notCalled(changed);
       });
 
+      it('becomes true, and "stopped" is emitted, when the new MediaStreamTrack ends before the restart listens for "ended"', async () => {
+        createTrack({ isCreatedByCreateLocalTracks: true });
+        const stopped = sinon.spy();
+        track.on('stopped', stopped);
+        const { _trackSender: trackSender } = track;
+        const { setMediaStreamTrack } = trackSender;
+        trackSender.setMediaStreamTrack = mediaStreamTrack => {
+          mediaStreamTrack.stop();
+          return setMediaStreamTrack.call(trackSender, mediaStreamTrack);
+        };
+        await track.restart();
+        assert.strictEqual(track.isStopped, true);
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        sinon.assert.calledOnce(changed);
+        // NOTE: The first "stopped" is for the MediaStreamTrack that the restart replaced.
+        sinon.assert.calledTwice(stopped);
+      });
+
+      it('stays false when the application stops the track while the restart is pending', async () => {
+        createTrack({ isCreatedByCreateLocalTracks: true });
+        const { _trackSender: trackSender } = track;
+        const { setMediaStreamTrack } = trackSender;
+        trackSender.setMediaStreamTrack = mediaStreamTrack => {
+          mediaStreamTrack.stop();
+          track.stop();
+          return setMediaStreamTrack.call(trackSender, mediaStreamTrack);
+        };
+        await track.restart();
+        assert.strictEqual(track._isEndedUnexpectedly, false);
+        sinon.assert.notCalled(changed);
+      });
+
       it('stays false when a live track is restarted', async () => {
         await createTrack({ isCreatedByCreateLocalTracks: true }).restart();
         assert.strictEqual(track._isEndedUnexpectedly, false);
