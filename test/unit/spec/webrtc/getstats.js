@@ -453,6 +453,85 @@ describe('getStats', function() {
       });
   });
 
+  it('should give each VP8 simulcast layer the remote-inbound-rtp stats with its own ssrc (outbound)', async () => {
+    const outbound = ssrc => ({
+      id: `RTCOutboundRTPVideoStream_${ssrc}`,
+      packetsSent: 100,
+      ssrc,
+      timestamp: 1543604170954.952,
+      trackId: 'RTCMediaStreamTrack_sender_3',
+      type: 'outbound-rtp'
+    });
+    const remoteInbound = (ssrc, fractionLost, packetsLost, roundTripTime, jitter) => ({
+      fractionLost,
+      id: `RTCRemoteInboundRtpVideoStream_${ssrc}`,
+      jitter,
+      packetsLost,
+      roundTripTime,
+      ssrc,
+      timestamp: 1543604170954.952,
+      type: 'remote-inbound-rtp'
+    });
+    const options = {
+      chromeFakeStats: new Map(Object.entries({
+        RTCOutboundRTPVideoStream_1: outbound(1),
+        RTCOutboundRTPVideoStream_2: outbound(2),
+        RTCOutboundRTPVideoStream_3: outbound(3),
+        RTCRemoteInboundRtpVideoStream_1: remoteInbound(1, 0.1, 10, 0.05, 0.002),
+        RTCRemoteInboundRtpVideoStream_2: remoteInbound(2, 0.2, 20, 0.15, 0.012),
+        RTCMediaStreamTrack_sender_3: {
+          id: 'RTCMediaStreamTrack_sender_3',
+          kind: 'video',
+          remoteSource: false,
+          timestamp: 1543604170954.952,
+          trackIdentifier: 'ffdd22d1-4fab-4042-969d-a568aabeb614',
+          type: 'track'
+        }
+      }))
+    };
+    const peerConnection = new FakeRTCPeerConnection(options);
+    const localStream = new FakeMediaStream();
+    localStream.addTrack(new FakeMediaStreamTrack('video'));
+    peerConnection._addLocalStream(localStream);
+
+    const response = await getStats(peerConnection, { testForChrome: true, log: new FakeLogger() });
+    const bySsrc = new Map(response.localVideoTrackStats.map(report => [report.ssrc, report]));
+    assert.equal(bySsrc.size, 3);
+    [['1', 0.1, 10, 50, 2], ['2', 0.2, 20, 150, 12]].forEach(([ssrc, fractionLost, packetsLost, roundTripTime, jitter]) => {
+      const report = bySsrc.get(ssrc);
+      assert.equal(report.fractionLost, fractionLost);
+      assert.equal(report.packetsLost, packetsLost);
+      assert.equal(report.roundTripTime, roundTripTime);
+      assert.equal(report.jitter, jitter);
+    });
+    const withoutRemoteInbound = bySsrc.get('3');
+    ['fractionLost', 'packetsLost', 'roundTripTime', 'jitter'].forEach(name =>
+      assert.equal(typeof withoutRemoteInbound[name], 'undefined', name));
+  });
+
+  it('should resolve the promise with a StandardizedStatsResponse in Chrome for a remote MediaStreamTrack without "inbound-rtp" stats', async () => {
+    const options = {
+      chromeFakeStats: new Map(Object.entries({
+        RTCMediaStreamTrack_receiver_1: {
+          id: 'RTCMediaStreamTrack_receiver_1',
+          kind: 'video',
+          remoteSource: true,
+          timestamp: 1543604170954.952,
+          trackIdentifier: 'ffdd22d1-4fab-4042-969d-a568aabeb614',
+          type: 'track'
+        }
+      }))
+    };
+    const peerConnection = new FakeRTCPeerConnection(options);
+    const remoteStream = new FakeMediaStream();
+    remoteStream.addTrack(new FakeMediaStreamTrack('video'));
+    peerConnection._addRemoteStream(remoteStream);
+
+    const response = await getStats(peerConnection, { testForChrome: true, log: new FakeLogger() });
+    assert.equal(response.remoteVideoTrackStats.length, 1);
+    assert.equal(typeof response.remoteVideoTrackStats[0].ssrc, 'undefined');
+  });
+
   it('should resolve the promise with a StandardizedStatsResponse in Firefox (outbound)', () => {
     var options = {
       firefoxFakeStats: new Map(Object.entries({
