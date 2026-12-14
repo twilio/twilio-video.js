@@ -1140,6 +1140,110 @@ describe('PeerConnectionV2', () => {
         });
       });
     });
+
+    context('when createOffer on the underlying RTCPeerConnection fails after a negotiation', () => {
+      const remoteOfferSdp = [
+        'v=0',
+        'm=audio 9 UDP/TLS/RTP/SAVPF 111 0',
+        'a=mid:0',
+        'a=rtpmap:111 opus/48000/2',
+        'a=rtpmap:0 PCMU/8000',
+        'm=video 9 UDP/TLS/RTP/SAVPF 96 102',
+        'a=mid:1',
+        'a=rtpmap:96 VP8/90000',
+        'a=rtpmap:102 H264/90000',
+        'm=video 9 UDP/TLS/RTP/SAVPF 98',
+        'a=mid:2',
+        'a=rtpmap:98 VP9/90000',
+        ''
+      ].join('\r\n');
+
+      const capabilities = {
+        audio: [{ mimeType: 'audio/opus' }, { mimeType: 'audio/ISAC' }, { mimeType: 'audio/PCMU' }, { mimeType: 'audio/G722' }],
+        video: [{ mimeType: 'video/VP8' }, { mimeType: 'video/VP9' }, { mimeType: 'video/H264' }, { mimeType: 'video/AV1' }]
+      };
+
+      let originalRTCRtpReceiver;
+
+      beforeEach(() => {
+        originalRTCRtpReceiver = global.RTCRtpReceiver;
+        global.RTCRtpReceiver = { getCapabilities: kind => ({ codecs: capabilities[kind] }) };
+      });
+
+      afterEach(() => {
+        global.RTCRtpReceiver = originalRTCRtpReceiver;
+      });
+
+      function makeTransceiver(mid, kind) {
+        return { mid, direction: 'sendrecv', receiver: { track: { kind } }, sender: {}, setCodecPreferences: sinon.spy() };
+      }
+
+      async function makeNegotiatedTest({ createOfferFailures, preferredCodecs }) {
+        const eventObserver = { emit: sinon.spy() };
+        const test = makeTest({ answers: 1, offers: 1, eventObserver, preferredCodecs });
+        const transceivers = {
+          audio: makeTransceiver('0', 'audio'),
+          video: makeTransceiver('1', 'video'),
+          video2: makeTransceiver('2', 'video'),
+          unnegotiated: makeTransceiver(null, 'video')
+        };
+        test.pc.transceivers.push(transceivers.audio, transceivers.video, transceivers.video2, transceivers.unnegotiated);
+        await test.pcv2.update(test.state().setDescription({ type: 'offer', sdp: remoteOfferSdp }, 1));
+
+        const createOffer = test.pc.createOffer.bind(test.pc);
+        let failures = createOfferFailures;
+        test.pc.createOffer = () => failures-- > 0
+          ? Promise.reject(new Error('All available dynamic PTs have been assigned'))
+          : createOffer();
+
+        const descriptions = [];
+        test.pcv2.on('description', ({ description }) => descriptions.push(description));
+        return { descriptions, eventObserver, test, transceivers };
+      }
+
+      function lastCodecPreferences(transceiver) {
+        return transceiver.setCodecPreferences.lastCall.args[0].map(({ mimeType }) => mimeType);
+      }
+
+      function mediaWarnings(eventObserver) {
+        return eventObserver.emit.args.map(([, event]) => event).filter(({ group }) => group === 'media');
+      }
+
+      it('should offer each negotiated m= section only the codecs its remote m= section lists', async () => {
+        const { descriptions, test, transceivers } = await makeNegotiatedTest({ createOfferFailures: 1 });
+        await test.pcv2.offer();
+        assert.deepStrictEqual(descriptions.map(({ type }) => type), ['offer']);
+        assert.deepStrictEqual(lastCodecPreferences(transceivers.audio), ['audio/opus', 'audio/PCMU']);
+        assert.deepStrictEqual(lastCodecPreferences(transceivers.video), ['video/VP8', 'video/H264']);
+      });
+
+      it('should keep the preferred codec order when restricting the codecs', async () => {
+        const preferredCodecs = { audio: [], video: [{ codec: 'H264' }] };
+        const { test, transceivers } = await makeNegotiatedTest({ createOfferFailures: 1, preferredCodecs });
+        await test.pcv2.offer();
+        assert.deepStrictEqual(lastCodecPreferences(transceivers.video), ['video/H264', 'video/VP8']);
+      });
+
+      it('should offer a transceiver that has no mid yet the codecs that the remote m= sections of its kind list', async () => {
+        const { test, transceivers } = await makeNegotiatedTest({ createOfferFailures: 1 });
+        await test.pcv2.offer();
+        assert(transceivers.unnegotiated.setCodecPreferences.called, 'the unnegotiated transceiver was not restricted');
+        assert.deepStrictEqual(lastCodecPreferences(transceivers.unnegotiated), ['video/VP8', 'video/VP9', 'video/H264']);
+      });
+
+      it('should not publish a media warning when the second createOffer succeeds', async () => {
+        const { eventObserver, test } = await makeNegotiatedTest({ createOfferFailures: 1 });
+        await test.pcv2.offer();
+        assert.deepStrictEqual(mediaWarnings(eventObserver), []);
+      });
+
+      it('should publish a media warning and throw a MediaClientLocalDescFailedError when the second createOffer fails too', async () => {
+        const { descriptions, eventObserver, test } = await makeNegotiatedTest({ createOfferFailures: 2 });
+        await assert.rejects(test.pcv2.offer(), error => error instanceof MediaClientLocalDescFailedError && error.code === 53400);
+        assert.deepStrictEqual(mediaWarnings(eventObserver).map(({ payload }) => payload.message), ['Failed to create offer']);
+        assert.deepStrictEqual(descriptions, []);
+      });
+    });
   });
 
   describe('#removeDataTrackSender, called with a DataTrackSender that has', () => {

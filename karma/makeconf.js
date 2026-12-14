@@ -125,8 +125,9 @@ function generateReportName(files) {
 
 function makeConf(defaultFile, browserNoActivityTimeout, requires) {
   browserNoActivityTimeout = browserNoActivityTimeout || 60000;
-  if (isDocker) {
-    // things go slow in docker for network tests
+  if (isDocker || process.env.CI) {
+    // things go slow in docker for network tests. In CI, the leak tests send
+    // karma nothing for close to 2 minutes, since captureConsole is off there.
     browserNoActivityTimeout = 4 * 60 * 10000;
   }
 

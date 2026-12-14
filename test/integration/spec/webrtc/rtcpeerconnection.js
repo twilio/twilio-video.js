@@ -733,10 +733,10 @@ function testGetSenders(signalingState) {
   });
 
   context(`"${signalingState}"`, () => {
-    // NOTE(mmalavalli): Safari 12.2+ and Firefox 67+ implement the spec-compliant
+    // NOTE(mmalavalli): Safari 12.2+, Firefox 67+ and Chrome 160+ implement the spec-compliant
     // version of RTCPeerConnection.getSenders() for signalingState "closed".
     const isSpecCompliantForClosed = signalingState === 'closed'
-      && (isSafari || (isFirefox && firefoxVersion > 66));
+      && (isSafari || (isFirefox && firefoxVersion > 66) || (isChrome && chromeVersion >= 160));
 
     it(`should return ${isSpecCompliantForClosed ? 'an empty list' : 'a list of senders'}`, () => {
       const actualSenders = test.peerConnection.getSenders();
