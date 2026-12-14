@@ -8,6 +8,9 @@
 // stale token. 4 min leaves a 1-min margin before that ~5-min expiry.
 const TOKEN_MAX_AGE_MS = 4 * 60 * 1000;
 
+// Retries rate-limited calls with about 1, 2 and 4 s of backoff.
+const MAX_ATTEMPTS = 4;
+
 // Each spec file gets a fresh page (scripts/karma.js), re-evaluating this module,
 // so a cached token can't be trusted as fresh on load -- always mint on first use.
 let cachedToken = null;
@@ -73,24 +76,39 @@ async function callVendor(action, params) {
 
   const body = JSON.stringify(Object.assign({ action }, params));
 
-  const response = await fetch(vendorUrl || '/vend-locally', {
-    method: 'POST',
-    headers,
-    body
-  });
+  for (let attempt = 1; ; attempt++) {
+    // eslint-disable-next-line no-await-in-loop
+    const response = await fetch(vendorUrl || '/vend-locally', {
+      method: 'POST',
+      headers,
+      body
+    });
 
-  const text = await response.text();
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch (e) {
-    throw new Error(`callVendor: non-JSON response from vendor: ${text}`);
-  }
+    // eslint-disable-next-line no-await-in-loop
+    const text = await response.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      throw new Error(`callVendor: non-JSON response from vendor: ${text}`);
+    }
 
-  if (!response.ok) {
+    if (response.ok) {
+      return parsed;
+    }
+    if (attempt < MAX_ATTEMPTS && isRateLimited(response, parsed)) {
+      // Jitter so shards limited together don't retry together.
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** (attempt - 1) * (0.5 + Math.random())));
+      continue;
+    }
     throw new Error(`callVendor: ${action} failed (${response.status}): ${parsed.error || JSON.stringify(parsed)}`);
   }
-  return parsed;
+}
+
+// The deployed vendor sends a 500 "Too Many Requests"; the local one passes 429 through.
+function isRateLimited(response, parsed) {
+  return response.status === 429 || parsed.error === 'Too Many Requests';
 }
 
 module.exports = callVendor;
