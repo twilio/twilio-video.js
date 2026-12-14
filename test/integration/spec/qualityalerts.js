@@ -123,8 +123,10 @@ describe('Call Quality Alerts', function() {
     let tone;
 
     beforeEach(function() {
-      // NOTE: Karma cannot give Safari the user gesture that Web Audio needs.
-      if (isSafari) {
+      // NOTE: Firefox does not resume an AudioContext inside our Docker
+      // containers. Karma cannot give Safari the user gesture that Web Audio
+      // needs.
+      if (isFirefox || isSafari) {
         // eslint-disable-next-line no-invalid-this
         this.skip();
       }
