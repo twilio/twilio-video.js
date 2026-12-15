@@ -214,6 +214,7 @@ const { defer } = require('../../../../../lib/util');
         await track.restart();
         rejects[0](new Error('foo'));
         await promise;
+        assert.strictEqual(track.isStopped, false);
         assert.strictEqual(track._isEndedUnexpectedly, false);
         sinon.assert.notCalled(changed);
       });
@@ -254,6 +255,215 @@ const { defer } = require('../../../../../lib/util');
         await createTrack({ isCreatedByCreateLocalTracks: true }).restart();
         assert.strictEqual(track._isEndedUnexpectedly, false);
         sinon.assert.notCalled(changed);
+      });
+    });
+
+    describe('#stop while restarting', () => {
+      let getUserMediaCalls;
+      let newMediaStreamTrack;
+
+      // NOTE: Each getUserMedia call is pending until the test resolves it.
+      function createTrack(options) {
+        getUserMediaCalls = [];
+        track = createLocalMediaTrack(LocalMediaTrack, kind[description], Object.assign({
+          getUserMedia: constraints => new Promise((resolve, reject) => {
+            const call = {
+              constraints,
+              reject,
+              resolve: () => resolve(fakeGetUserMedia(constraints).then(stream => {
+                call.track = stream.getTracks()[0];
+                return stream;
+              }))
+            };
+            getUserMediaCalls.push(call);
+          }),
+          isCreatedByCreateLocalTracks: true
+        }, options));
+        return track;
+      }
+
+      it('stops the re-acquired MediaStreamTrack instead of sending it when stopped while getUserMedia is pending', async () => {
+        createTrack();
+        const promise = track.restart();
+        track.stop();
+        getUserMediaCalls[0].resolve();
+        await promise;
+        assert.strictEqual(getUserMediaCalls[0].track.readyState, 'ended');
+        assert.notStrictEqual(track.mediaStreamTrack, getUserMediaCalls[0].track);
+        assert.strictEqual(track.isStopped, true);
+      });
+
+      it('stops the swapped-in MediaStreamTrack when stopped while replaceTrack is pending', async () => {
+        track = createLocalMediaTrack(LocalMediaTrack, kind[description], { isCreatedByCreateLocalTracks: true });
+        const stopped = sinon.spy();
+        track.on('stopped', stopped);
+        const { _trackSender: trackSender } = track;
+        const { setMediaStreamTrack } = trackSender;
+        trackSender.setMediaStreamTrack = mediaStreamTrack => {
+          newMediaStreamTrack = mediaStreamTrack;
+          track.stop();
+          return setMediaStreamTrack.call(trackSender, mediaStreamTrack);
+        };
+        await track.restart();
+        assert.strictEqual(track.mediaStreamTrack, newMediaStreamTrack);
+        assert.strictEqual(newMediaStreamTrack.readyState, 'ended');
+        assert.strictEqual(track.isStopped, true);
+        // NOTE: The first "stopped" is for the MediaStreamTrack that the restart replaced.
+        sinon.assert.calledTwice(stopped);
+      });
+
+      combinationContext([
+        [[true, false], x => `${x ? 'after stopping ' : ''}while getUserMedia is pending`],
+        [[true, false], x => `when the earlier getUserMedia resolves ${x ? 'first' : 'last'}`]
+      ], ([stopInBetween, earlierFirst]) => {
+        it('uses the latest restart\'s MediaStreamTrack and constraints', async () => {
+          createTrack();
+          const promise = track.restart({ deviceId: 'first' });
+          if (stopInBetween) {
+            track.stop();
+          }
+          const promise2 = track.restart({ deviceId: 'second' });
+          (earlierFirst ? [0, 1] : [1, 0]).forEach(i => getUserMediaCalls[i].resolve());
+          await Promise.all([promise, promise2]);
+          assert.strictEqual(getUserMediaCalls[0].track.readyState, 'ended');
+          assert.strictEqual(track.mediaStreamTrack, getUserMediaCalls[1].track);
+          assert.strictEqual(track.isStopped, false);
+          assert.deepStrictEqual(track._constraints, { deviceId: 'second' });
+        });
+      });
+
+      it('stops the re-acquired MediaStreamTracks of restarts that the application stopped', async () => {
+        createTrack();
+        const promise = track.restart();
+        const promise2 = track.restart();
+        track.stop();
+        getUserMediaCalls.forEach(call => call.resolve());
+        await Promise.all([promise, promise2]);
+        getUserMediaCalls.forEach(call => assert.strictEqual(call.track.readyState, 'ended'));
+        assert.strictEqual(track.isStopped, true);
+      });
+
+      it('does not keep sending a swapped-in MediaStreamTrack when a later restart fails', async () => {
+        createTrack();
+        const { _trackSender: trackSender } = track;
+        const { setMediaStreamTrack } = trackSender;
+        let promise2;
+        trackSender.setMediaStreamTrack = mediaStreamTrack => {
+          trackSender.setMediaStreamTrack = setMediaStreamTrack;
+          promise2 = track.restart().catch(() => {});
+          return setMediaStreamTrack.call(trackSender, mediaStreamTrack);
+        };
+        const promise = track.restart();
+        getUserMediaCalls[0].resolve();
+        await promise;
+        getUserMediaCalls[1].reject(new Error('foo'));
+        await promise2;
+        assert.strictEqual(getUserMediaCalls[0].track.readyState, 'ended');
+        assert.strictEqual(track.isStopped, true);
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+      });
+
+      it('does not stop a later restart\'s MediaStreamTrack when the earlier restart finishes swapping in after it', async () => {
+        createTrack();
+        const { _setMediaStreamTrack: setMediaStreamTrack } = track;
+        const swapPending = defer();
+        let promise2;
+        // NOTE: The earlier restart's swap finishes after the later restart (as with the silence
+        // check in LocalAudioTrack#_setMediaStreamTrack on iOS Chrome).
+        track._setMediaStreamTrack = function(mediaStreamTrack) {
+          track._setMediaStreamTrack = setMediaStreamTrack;
+          return setMediaStreamTrack.call(this, mediaStreamTrack).then(() => {
+            promise2 = track.restart();
+            getUserMediaCalls[1].resolve();
+            return promise2.then(() => swapPending.promise);
+          });
+        };
+        const promise = track.restart();
+        getUserMediaCalls[0].resolve();
+        await new Promise(resolve => setImmediate(resolve));
+        swapPending.resolve();
+        await Promise.all([promise, promise2]);
+        assert.strictEqual(track.mediaStreamTrack, getUserMediaCalls[1].track);
+        assert.strictEqual(track.mediaStreamTrack.readyState, 'live');
+        assert.strictEqual(getUserMediaCalls[0].track.readyState, 'ended');
+        assert.strictEqual(track.isStopped, false);
+      });
+
+      it('sets ._isEndedUnexpectedly once when a later restart fails before this restart finishes swapping in', async () => {
+        createTrack();
+        const changed = sinon.spy();
+        track.on('endedUnexpectedlyChanged', changed);
+        const { _trackSender: trackSender } = track;
+        const { setMediaStreamTrack } = trackSender;
+        let promise2;
+        trackSender.setMediaStreamTrack = mediaStreamTrack => {
+          trackSender.setMediaStreamTrack = setMediaStreamTrack;
+          promise2 = track.restart().catch(() => {});
+          return new Promise(resolve => setImmediate(resolve)).then(() => {
+            getUserMediaCalls[1].reject(new Error('foo'));
+            return promise2;
+          }).then(() => setMediaStreamTrack.call(trackSender, mediaStreamTrack));
+        };
+        const promise = track.restart();
+        getUserMediaCalls[0].resolve();
+        await Promise.all([promise, promise2]);
+        assert.strictEqual(getUserMediaCalls[0].track.readyState, 'ended');
+        assert.strictEqual(track.isStopped, true);
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        sinon.assert.calledOnce(changed);
+      });
+
+      it('keeps ._isEndedUnexpectedly true when the new MediaStreamTrack ends while the swap is finishing', async () => {
+        createTrack();
+        const changed = sinon.spy();
+        track.on('endedUnexpectedlyChanged', changed);
+        const { _setMediaStreamTrack: setMediaStreamTrack } = track;
+        // NOTE: As with the silence check in LocalAudioTrack#_setMediaStreamTrack on iOS Chrome, the
+        // swap finishes after the SDK listens for "ended".
+        track._setMediaStreamTrack = function(mediaStreamTrack) {
+          return setMediaStreamTrack.call(this, mediaStreamTrack).then(() => mediaStreamTrack.stop());
+        };
+        const promise = track.restart();
+        getUserMediaCalls[0].resolve();
+        await promise;
+        assert.strictEqual(track.isStopped, true);
+        assert.strictEqual(track._isEndedUnexpectedly, true);
+        sinon.assert.calledOnce(changed);
+      });
+
+      it('does not let the SDK restart the track after the application stopped it', async () => {
+        const getUserMedia = sinon.spy(fakeGetUserMedia);
+        track = createLocalMediaTrack(LocalMediaTrack, kind[description], { getUserMedia, isCreatedByCreateLocalTracks: true });
+        track.stop();
+        await track._restart();
+        sinon.assert.notCalled(getUserMedia);
+        assert.strictEqual(track.isStopped, true);
+      });
+
+      it('does not reinstall workaroundWebKitBug1208516 when stopped while getUserMedia is pending', async () => {
+        document.visibilityState = 'visible';
+        createTrack({ workaroundWebKitBug1208516: true });
+        const promise = track.restart();
+        track.stop();
+        getUserMediaCalls[0].resolve();
+        await promise;
+        assert.strictEqual(track._workaroundWebKitBug1208516Cleanup, null);
+      });
+
+      it('installs workaroundWebKitBug1208516 once when restarted again while getUserMedia is pending', async () => {
+        document.visibilityState = 'visible';
+        createTrack({ workaroundWebKitBug1208516: true });
+        const onVisibilityChange = sinon.spy(documentVisibilityMonitor, 'onVisibilityChange');
+        try {
+          const promise = track.restart();
+          const promise2 = track.restart();
+          getUserMediaCalls.forEach(call => call.resolve());
+          await Promise.all([promise, promise2]);
+          sinon.assert.calledOnce(onVisibilityChange);
+        } finally {
+          onVisibilityChange.restore();
+          track.stop();
+        }
       });
     });
 
