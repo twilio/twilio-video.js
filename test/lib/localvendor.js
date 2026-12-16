@@ -1,7 +1,7 @@
 /* eslint no-process-env:0 */
 'use strict';
 
-// Node-only (loaded by karma/makeconf.js), so credentials stay out of the browser.
+// Node-only (loaded by test/lib/vendmiddleware.js), so credentials stay out of the browser.
 
 const { AccessToken } = require('twilio').jwt;
 const { stringifyFormData } = require('./post');

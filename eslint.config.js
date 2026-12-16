@@ -16,7 +16,8 @@ export default [
       '**/coverage/**',
       '**/es5/**',
       '**/*.min.js',
-      '**/build-output*.log'
+      '**/build-output*.log',
+      'test/integration/.bundles/**'
     ]
   },
 

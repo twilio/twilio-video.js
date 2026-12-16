@@ -7,6 +7,7 @@ es5
 logs
 node_modules
 test/crossbrowser/lib
+test/integration/.bundles
 test/crossbrowser/src/browser/index.js
 test/lib/sdkdriver/lib
 test/lib/sdkdriver/test/integration/browser/index.js
