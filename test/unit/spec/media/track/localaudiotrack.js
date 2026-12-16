@@ -173,6 +173,8 @@ describe('LocalAudioTrack with noise cancellation', () => {
       };
       await track.restart();
       assert.strictEqual(noiseCancellation.sourceTrack.readyState, 'ended');
+      assert.strictEqual(track.mediaStreamTrack.readyState, 'ended');
+      assert.strictEqual(track.isStopped, true);
       assert.strictEqual(track._isEndedUnexpectedly, false);
       sinon.assert.notCalled(changed);
     });
