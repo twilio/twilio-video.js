@@ -15,7 +15,6 @@ const ONE_MINUTE = 60 * 1000;
 
 describe('Call Quality Alerts: high-packet-loss, high-rtt and high-jitter', function() {
   this.timeout(5 * ONE_MINUTE);
-  this.retries(2);
   const dockerAPI = new DockerProxyClient();
   let isRunningInsideDocker = false;
   let rooms = [];
