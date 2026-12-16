@@ -214,6 +214,15 @@ describe('LocalVideoTrack', () => {
 
       sinon.assert.callOrder(parentClassContext.restart, localVideoTrack._restartProcessor);
     });
+
+    it('should not call _restartProcessor if the track was stopped or restarted again during the restart', async () => {
+      localVideoTrack.processor = 'foo';
+      localVideoTrack._stopOrRestartCount = 1;
+      localVideoTrack.restart();
+      localVideoTrack._stopOrRestartCount++;
+      await internalPromise();
+      sinon.assert.notCalled(localVideoTrack._restartProcessor);
+    });
   });
 
   describe('#_restartProcessor', () => {

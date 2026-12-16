@@ -12,6 +12,7 @@ const { fakeGetUserMedia, FakeMediaStreamTrack: MediaStreamTrack } = require('..
 const { waitForSometime } = require('../../../../lib/util');
 
 const LIB = '../../../../../lib';
+const { defer } = require(`${LIB}/util`);
 const MODULES = [
   `${LIB}/media/track/localmediatrack`,
   `${LIB}/media/track/localaudiotrack`,
@@ -110,6 +111,22 @@ describe('restartWhenInadvertentlyStopped (VIDEO-14942)', () => {
 
     afterEach(() => {
       track.stop();
+    });
+
+    it('does not restart when the application restarts the track while silence detection is pending', async () => {
+      const silence = defer();
+      silentAudio = silence.promise;
+      track.stop();
+      ({ track } = createTrack(LocalAudioTrack, 'audio', { isCreatedByCreateLocalTracks: true }));
+      unmute(track);
+      await waitForSometime(100);
+      const promise = track.restart();
+      silence.resolve(true);
+      await promise;
+      await waitForSometime(10);
+      // NOTE: Only the application's restart.
+      sinon.assert.calledOnce(track._restart);
+      assert(track._workaroundWebKitBug1208516Cleanup);
     });
 
     it('re-acquires a silent track with a single getUserMedia (no silent-track retries)', async () => {
@@ -420,6 +437,24 @@ describe('restartWhenInadvertentlyStopped (VIDEO-14942)', () => {
       await tick(1300);
       sinon.assert.notCalled(track._restart);
     }));
+
+    it('does not restart when the application restarts the track while silent video detection is pending', async () => {
+      ({ track } = createTrack(LocalVideoTrack, 'video', {
+        isCreatedByCreateLocalTracks: true,
+        workaroundSilentLocalVideo: true,
+        workaroundWebKitBug1208516: false
+      }));
+      const silence = defer();
+      silentVideo = silence.promise;
+      unmute(track);
+      await waitForSometime(10);
+      const promise = track.restart();
+      silence.resolve(true);
+      await promise;
+      await waitForSometime(10);
+      // NOTE: Only the application's restart.
+      sinon.assert.calledOnce(track._restart);
+    });
 
     it('restarts a silent camera on "unmute" when only workaroundSilentLocalVideo is installed', async () => {
       ({ track } = createTrack(LocalVideoTrack, 'video', {
