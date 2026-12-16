@@ -39,10 +39,23 @@ docker run --rm \
   bash -c '
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq --no-install-recommends \
-      sudo iproute2 iptables ca-certificates curl wget xz-utils bzip2 >/dev/null
-    ./scripts/install-browser.sh "${BROWSER}" "${BVER}" >/dev/null
+    # NOTE: An Ubuntu mirror can list a package version before it serves it, so
+    # each step retries; both run apt-get update first, which can pick another mirror.
+    retry() {
+      for attempt in 1 2; do
+        "$@" && return
+        echo "Attempt ${attempt} failed, retrying in 30 s: $*" >&2
+        sleep 30
+      done
+      "$@"
+    }
+    install_tools() {
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends \
+        sudo iproute2 iptables ca-certificates curl wget xz-utils bzip2 >/dev/null
+    }
+    retry install_tools
+    retry ./scripts/install-browser.sh "${BROWSER}" "${BVER}" >/dev/null
     curl --silent --show-error --fail --location \
       "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-x64.tar.xz" | tar -xJ -C /opt
     export PATH="/opt/node-${NODE_VERSION}-linux-x64/bin:${PATH}"
