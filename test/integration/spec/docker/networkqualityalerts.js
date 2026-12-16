@@ -52,34 +52,40 @@ describe('Call Quality Alerts: high-packet-loss, high-rtt and high-jitter', func
     }
   });
 
-  async function connectParticipants(identities) {
+  async function connectParticipants(identities, options = {}) {
     sid = await createRoom(randomName(), defaults.topology);
     const connectedRooms = await Promise.all(identities.map(async identity => {
-      const room = await connect(await getToken(identity), Object.assign({ audio: true, fake: true, name: sid }, defaults));
+      const room = await connect(await getToken(identity), Object.assign({ audio: true, fake: true, name: sid }, defaults, options));
       rooms.push(room);
       return room;
     }));
     await Promise.all(connectedRooms.map(async room => {
-      await tracksPublished(room.localParticipant, 1, 'audio');
+      await tracksPublished(room.localParticipant, options.video ? 2 : 1);
       await waitForMediaFlow(room, true);
     }));
     return connectedRooms;
   }
 
+  // NOTE: In Chrome, VP8 simulcast at 640x480 sends more than one layer, so the
+  // alert is evaluated across the LocalVideoTrack's simulcast layers. Firefox
+  // sends one layer at this size.
+  const videoOptions = { preferredVideoCodecs: [{ codec: 'VP8', simulcast: true }], video: { width: 640, height: 480 } };
+
   // NOTE: netem delays and drops the packets that leave the container, so the
-  // Media Server reports the impairment on each LocalAudioTrack in its RTCP
+  // Media Server reports the impairment on each LocalTrack in its RTCP
   // Receiver Reports. Undoing a delay drops the packets netem has queued, and
   // jitter reorders packets, so other alerts can be raised too; each test only
   // checks its own alert.
   [
-    ['high-rtt', { delay: 400 }],
-    ['high-packet-loss', { loss: 20 }],
-    ['high-jitter', { delay: 100, jitter: 100 }]
-  ].forEach(([alertType, netem]) => {
-    it(`${alertType} is raised on a LocalAudioTrack while the network is degraded, and cleared when it recovers`, async () => {
-      const [room] = await connectParticipants(['Alice']);
-      const [{ trackSid }] = [...room.localParticipant.audioTracks.values()];
-      const findAlert = () => room.qualityAlerts.find(alert => alert.alertType === alertType);
+    ['high-rtt', 'audio', { delay: 400 }],
+    ['high-packet-loss', 'audio', { loss: 20 }],
+    ['high-jitter', 'audio', { delay: 100, jitter: 100 }],
+    ['high-packet-loss', 'video', { loss: 20 }]
+  ].forEach(([alertType, kind, netem]) => {
+    it(`${alertType} is raised on a Local${kind === 'audio' ? 'Audio' : 'Video'}Track while the network is degraded, and cleared when it recovers`, async () => {
+      const [room] = await connectParticipants(['Alice'], kind === 'video' ? videoOptions : {});
+      const [{ trackSid }] = [...room.localParticipant[`${kind}Tracks`].values()];
+      const findAlert = () => room.qualityAlerts.find(alert => alert.alertType === alertType && alert.trackSid === trackSid);
       assert(!findAlert());
 
       await dockerAPI.addNetem(netem);
@@ -87,7 +93,7 @@ describe('Call Quality Alerts: high-packet-loss, high-rtt and high-jitter', func
       const alert = findAlert();
       assert.deepStrictEqual(
         { participantSid: alert.participantSid, severity: alert.severity, trackSid: alert.trackSid, trackType: alert.trackType },
-        { participantSid: room.localParticipant.sid, severity: 'warning', trackSid, trackType: 'audio' });
+        { participantSid: room.localParticipant.sid, severity: 'warning', trackSid, trackType: kind });
 
       await dockerAPI.removeNetem();
       await waitUntil(() => !findAlert(), `${alertType} to be cleared: ${sid}`, ONE_MINUTE);
