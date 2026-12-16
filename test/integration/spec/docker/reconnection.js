@@ -323,6 +323,8 @@ describe('network:', function() {
       name: sid,
       video: smallVideoConstraints
     }, defaults);
+    // NOTE: Get the token while online, since the credential vendor may be remote.
+    const token = await getToken('Alice');
 
     await waitFor(currentNetworks.map(({ Id: networkId }) => dockerAPI.disconnectFromNetwork(networkId)), 'disconnect from all networks');
     await waitToGoOffline();
@@ -330,7 +332,7 @@ describe('network:', function() {
     const start = new Date();
     let room = null;
     try {
-      room = await connect(await getToken('Alice'), options);
+      room = await connect(token, options);
     } catch (error) {
       // this exception is expected.
       const end = new Date();
