@@ -75,6 +75,25 @@ class DockerProxyClient {
   }
 
   /**
+   * Delay and drop the packets that leave the container, using netem. Incoming
+   * packets are not affected.
+   * @param {{delay?: number, jitter?: number, loss?: number}} [options] - delay
+   *   and jitter in milliseconds, loss in percent
+   * @returns {Promise<void>}
+   */
+  addNetem({ delay = 0, jitter = 0, loss = 0 } = {}) {
+    return this._makeRequest(['addNetem', delay, jitter, loss].map(encodeURIComponent).join('/'));
+  }
+
+  /**
+   * Undo {@link DockerProxyClient#addNetem}.
+   * @returns {Promise<void>}
+   */
+  removeNetem() {
+    return this._makeRequest('removeNetem');
+  }
+
+  /**
    * @returns {Promise<{containerId: string}>} - Resolves to object containing containerId.
    */
   getCurrentContainerId() {

@@ -137,3 +137,61 @@ jobs:
           TEST_SHARD: ${{ matrix.shard }}/3
           TEST_RETRIES: 1
         run: npm run test:integration
+
+  # Runs the specs in test/integration/spec/docker, which the e2e job skips
+  # because it does not run inside Docker.
+  network:
+    name: e2e network (${{ matrix.environment }}, ${{ matrix.topology }}, ${{ matrix.browser }}, ${{ matrix.bver }})
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest-large
+    env:
+      BROWSER: ${{ matrix.browser }}
+      BVER: ${{ matrix.bver }}
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: >-
+          ${{ fromJSON(
+          inputs.environment == 'stage' && '["stage"]' ||
+          inputs.environment == 'both' && '["stage", "prod"]' ||
+          (inputs.environment == 'prod' || github.event_name == 'pull_request') && '["prod"]' ||
+          '["stage", "prod"]'
+          ) }}
+        topology: ${{ fromJSON(inputs.topologies || '["group", "peer-to-peer"]') }}
+        browser: ${{ fromJSON(inputs.browsers || '["chrome", "firefox"]') }}
+        bver: ${{ fromJSON(inputs.bvers || '["stable"]') }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Artifactory OIDC Auth
+        uses: ./.github/actions/artifactory-oidc
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build:es5
+
+      # A container cannot load kernel modules, and the netem specs need sch_netem.
+      - name: Load netem
+        run: sudo modprobe sch_netem
+
+      # The container mints vendor tokens itself from the runner's OIDC request
+      # credentials (see karma/makeconf.js).
+      - name: Run network tests
+        env:
+          VENDOR_URL: ${{ matrix.environment == 'stage' && vars.VENDOR_URL_STAGE || vars.VENDOR_URL_PROD }}
+          VENDOR_AUDIENCE: ${{ matrix.environment == 'stage' && vars.VENDOR_URL_STAGE || vars.VENDOR_URL_PROD }}
+          ENVIRONMENT: ${{ matrix.environment }}
+          TOPOLOGY: ${{ matrix.topology }}
+          TEST_STABILITY: stable
+          TEST_RETRIES: 1
+        run: ./scripts/run-network-tests.sh

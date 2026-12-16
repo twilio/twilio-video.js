@@ -53,6 +53,10 @@ async function main() {
       // NOTE(mpatwardhan): This can happen in CI environment, when we run integration tests inside docker
       // container without mapping docker socket inside the container.
       console.log('DockerProxyServer failed to start.  Network tests will not run as part of this run!');
+      if (process.env.REQUIRE_DOCKER_PROXY) {
+        console.error(err);
+        process.exit(1);
+      }
       dockerProxy = null;
     }
   }

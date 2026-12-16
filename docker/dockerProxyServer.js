@@ -51,6 +51,8 @@ class DockerProxyServer {
       { endpoint: '/unblockIpRanges/:protocols/:ipRanges', handleRequest: '_unblockIpRanges' },
       { endpoint: '/blockUdp', handleRequest: '_blockUdp' },
       { endpoint: '/unblockUdp', handleRequest: '_unblockUdp' },
+      { endpoint: '/addNetem/:delay/:jitter/:loss', handleRequest: '_addNetem' },
+      { endpoint: '/removeNetem', handleRequest: '_removeNetem' },
       { endpoint: '/getCurrentContainerId', handleRequest: '_getCurrentContainerId' },
       { endpoint: '/getContainers', handleRequest: '_getContainers' },
       { endpoint: '/getActiveInterface', handleRequest: '_getActiveInterface' },
@@ -141,6 +143,40 @@ class DockerProxyServer {
   // also undoes a block that was only partly applied.
   _unblockUdp() {
     return this._runCommand(this._udpRules('delete').map(rule => `(${rule} || true)`).join(' && '));
+  }
+
+  // delays (in ms, with jitter) and drops (in percent) the packets that leave the
+  // active interface; netem does not affect incoming packets
+  async _addNetem({ delay, jitter, loss }) {
+    const values = [delay, jitter, loss].map(Number);
+    const [delayMs, jitterMs, lossPercent] = values;
+    if (!values.every(value => Number.isFinite(value) && value >= 0) || lossPercent > 100) {
+      throw new Error(`Invalid netem parameters: ${delay}, ${jitter}, ${loss}`);
+    }
+    const activeInterface = await this._getNetemInterface();
+    if (!activeInterface) {
+      throw new Error('No default route to add netem to');
+    }
+    return this._runCommand(`sudo tc qdisc replace dev ${activeInterface} root netem delay ${delayMs}ms ${jitterMs}ms loss ${lossPercent}%`);
+  }
+
+  // NOTE: Does nothing when netem is not set, so that this can always run.
+  // Disconnecting from a network also removes netem, along with the interface.
+  async _removeNetem() {
+    const activeInterface = await this._getNetemInterface();
+    if (!activeInterface) {
+      return;
+    }
+    const qdisc = await this._runCommand(`tc qdisc show dev ${activeInterface} root`);
+    if (/\bnetem\b/.test(qdisc)) {
+      await this._runCommand(`sudo tc qdisc del dev ${activeInterface} root`);
+    }
+  }
+
+  // returns the interface of the first default route, or '' when there is none
+  async _getNetemInterface() {
+    const output = await this._runCommand('ip route show default | awk \'NR==1{print $5}\'');
+    return output.trim();
   }
 
   // resets network to default state

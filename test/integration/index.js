@@ -2,6 +2,7 @@
 require('./spec/browserbugs/chromium');
 require('./spec/docker/reconnection');
 require('./spec/docker/docker');
+require('./spec/docker/networkqualityalerts');
 require('./spec/bandwidthprofile/publisherhints.js');
 require('./spec/bandwidthprofile/regressions');
 require('./spec/bandwidthprofile/renderhints');
