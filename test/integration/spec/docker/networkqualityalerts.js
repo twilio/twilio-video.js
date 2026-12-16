@@ -38,9 +38,12 @@ describe('Call Quality Alerts: high-packet-loss, high-rtt and high-jitter', func
     rooms = [];
     sid = null;
     // NOTE: Restore the network first, so that completing the Room is not
-    // degraded. removeNetem does nothing when netem is not set.
+    // degraded. removeNetem does nothing when netem is not set, but needs the
+    // DockerProxyServer, which only runs inside Docker.
     try {
-      await dockerAPI.removeNetem();
+      if (isRunningInsideDocker) {
+        await dockerAPI.removeNetem();
+      }
     } finally {
       roomsToDisconnect.forEach(room => room.disconnect());
       if (sidToComplete) {
