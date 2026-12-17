@@ -300,8 +300,8 @@ describe('createResultsReporter', () => {
       notRun: 0,
       sessionErrors: 2,
       failedNames: [
-        'hook error: hook blew up at Context.<anonymous> (test/integration/spec/connect.js:12:9)',
-        'hook error: after hook timed out'
+        'session error: hook blew up at Context.<anonymous> (test/integration/spec/connect.js:12:9)',
+        'session error: after hook timed out'
       ]
     });
   });
