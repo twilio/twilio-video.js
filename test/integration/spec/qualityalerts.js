@@ -257,7 +257,11 @@ describe('Call Quality Alerts', function() {
         // eslint-disable-next-line no-invalid-this
         this.skip();
       }
-      ({ room: aliceRoom, sid: roomSid } = await connectToNewRoom({ audio: true, video: false }));
+      // NOTE: Bob joins so that a Peer-to-Peer Room has a peer connection to read stats from.
+      ({ aliceRoom, bobRoom, roomSid } = await setupAliceAndBob({
+        aliceOptions: { audio: true, video: false },
+        bobOptions: { tracks: [] }
+      }));
       const trackSid = await getPublishedTrackSid(aliceRoom.localParticipant);
       await waitUntil(() => findAlert(aliceRoom, 'constant-audio-input-level', trackSid),
         'constant-audio-input-level to be raised', 30 * second);
