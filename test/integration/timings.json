@@ -7,6 +7,7 @@
   "test/integration/spec/browserbugs/chromium.js": 4,
   "test/integration/spec/connect.js": 425,
   "test/integration/spec/docker/docker.js": 4,
+  "test/integration/spec/docker/networkqualityalerts.js": 4,
   "test/integration/spec/docker/reconnection.js": 4,
   "test/integration/spec/leaktests.js": 179,
   "test/integration/spec/localparticipant/networkqualitylevel.js": 55,
