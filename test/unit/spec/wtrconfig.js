@@ -1,12 +1,13 @@
 'use strict';
 
-const { WebSocketsManager } = require('@web/dev-server-core');
+const { DevServer, WebSocketsManager } = require('@web/dev-server-core');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const http = require('http');
 const { mkdtempSync, readFileSync, rmSync } = require('fs');
 const { tmpdir } = require('os');
 const { join } = require('path');
+const { pathToFileURL } = require('url');
 
 const {
   createResultsReporter,
@@ -15,6 +16,10 @@ const {
   loopbackUpgradeGuard,
   rewriteAssetPaths
 } = require('../../../scripts/wtrconfig');
+
+// ts-node compiles import() in this file to require(), which takes a path, not a URL.
+// eslint-disable-next-line no-new-func
+const importModule = new Function('url', 'return import(url);');
 
 // The parts of a koa context the middlewares read and write.
 function fakeContext({ remoteAddress = '127.0.0.1', host = 'localhost:8000', url = '/', secFetchSite } = {}) {
@@ -55,8 +60,10 @@ describe('loopbackGuard', () => {
     assert.deepStrictEqual(await runGuard({ remoteAddress: '192.168.1.20' }), { nextCalled: false, status: 403 });
   });
 
-  it('rejects a loopback request with a foreign Host', async () => {
-    assert.deepStrictEqual(await runGuard({ host: 'localhost.example.com:8000' }), { nextCalled: false, status: 403 });
+  ['localhost.example.com:8000', 'evillocalhost:8000', 'localhost:8000.evil.com'].forEach(host => {
+    it(`rejects a loopback request with Host ${host}`, async () => {
+      assert.deepStrictEqual(await runGuard({ host }), { nextCalled: false, status: 403 });
+    });
   });
 
   ['same-origin', 'none'].forEach(secFetchSite => {
@@ -75,6 +82,35 @@ describe('loopbackGuard', () => {
     assert.deepStrictEqual(await runGuard({ url: '/__wds-outside-root__/1/.ssh/id_rsa' }), { nextCalled: false, status: 403 });
   });
 });
+
+// Resolves with 101 when the web socket opens, or 'refused' when the server
+// drops the connection.
+function upgrade(port, headers) {
+  return new Promise(resolve => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port,
+      path: '/wds',
+      headers: {
+        'Connection': 'Upgrade',
+        'Upgrade': 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        ...headers
+      }
+    });
+    req.on('upgrade', (res, socket) => {
+      socket.destroy();
+      resolve(res.statusCode);
+    });
+    req.on('response', res => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on('error', () => resolve('refused'));
+    req.end();
+  });
+}
 
 describe('loopbackUpgradeGuard', () => {
   let port;
@@ -96,45 +132,18 @@ describe('loopbackUpgradeGuard', () => {
     server.close(done);
   });
 
-  // Resolves with 101 when the web socket opens, or 'refused' when the server
-  // drops the connection.
-  function upgrade(headers) {
-    return new Promise(resolve => {
-      const req = http.request({
-        host: '127.0.0.1',
-        port,
-        path: '/wds',
-        headers: {
-          'Connection': 'Upgrade',
-          'Upgrade': 'websocket',
-          'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
-          'Sec-WebSocket-Version': '13',
-          ...headers
-        }
-      });
-      req.on('upgrade', (res, socket) => {
-        socket.destroy();
-        resolve(res.statusCode);
-      });
-      req.on('response', res => {
-        res.resume();
-        resolve(res.statusCode);
-      });
-      req.on('error', () => resolve('refused'));
-      req.end();
-    });
-  }
-
   it('lets a loopback upgrade with a local Host and Origin through', async () => {
-    assert.strictEqual(await upgrade({ Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` }), 101);
+    assert.strictEqual(await upgrade(port, { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` }), 101);
   });
 
   it('refuses a loopback upgrade with a foreign Host', async () => {
-    assert.strictEqual(await upgrade({ Host: 'evil.example' }), 'refused');
+    assert.strictEqual(await upgrade(port, { Host: 'evil.example' }), 'refused');
   });
 
-  it('refuses a loopback upgrade from a page on a foreign origin', async () => {
-    assert.strictEqual(await upgrade({ Host: `127.0.0.1:${port}`, Origin: 'http://evil.example' }), 'refused');
+  ['http://evil.example', 'http://localhost.evil.com', 'http://127.0.0.1.evil.com', 'null'].forEach(origin => {
+    it(`refuses a loopback upgrade from a page with Origin ${origin}`, async () => {
+      assert.strictEqual(await upgrade(port, { Host: `127.0.0.1:${port}`, Origin: origin }), 'refused');
+    });
   });
 
   it('refuses an upgrade that arrives on a non-loopback address', () => {
@@ -143,6 +152,54 @@ describe('loopbackUpgradeGuard', () => {
     const socket = { destroyed: false, destroy() { this.destroyed = true; } };
     fakeServer.emit('upgrade', { socket: { remoteAddress: '192.168.1.20' }, headers: { host: '127.0.0.1:8000' } }, socket);
     assert.strictEqual(socket.destroyed, true);
+  });
+});
+
+describe('web-test-runner.config.mjs', () => {
+  const envNames = ['VENDOR_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL'];
+  const saved = {};
+  let port;
+  let server;
+
+  // Starts a dev server with the config's middleware and plugins, as WTR does.
+  before(async () => {
+    envNames.forEach(name => { saved[name] = process.env[name]; });
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+    // /mint-vendor-token answers with VENDOR_TOKEN when there is no OIDC request token.
+    process.env.VENDOR_TOKEN = 'config-test-vendor-token';
+    const { default: config } = await importModule(pathToFileURL(join(__dirname, '../../integration/web-test-runner.config.mjs')).href);
+    const logger = { debug() {}, error() {}, logSyntaxError() {} };
+    server = new DevServer({ ...config, rootDir: join(__dirname, '../../..'), port: 0 }, logger);
+    await server.start();
+    port = server.config.port;
+  });
+
+  after(async () => {
+    await server.stop();
+    envNames.forEach(name => {
+      if (saved[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = saved[name];
+      }
+    });
+  });
+
+  it('refuses a request for the vendor token that a browser marks as cross-site', async () => {
+    const { status, body } = await new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/mint-vendor-token', headers: { 'Sec-Fetch-Site': 'cross-site' } }, res => {
+        let text = '';
+        res.on('data', chunk => { text += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, body: text }));
+      }).on('error', reject);
+    });
+    assert.strictEqual(body.includes('config-test-vendor-token'), false, 'vendor token in response');
+    assert.strictEqual(status, 403);
+  });
+
+  it('refuses a WebSocket upgrade with a foreign Host', async () => {
+    assert.strictEqual(await upgrade(port, { Host: 'evil.example' }), 'refused');
   });
 });
 
@@ -194,7 +251,7 @@ describe('createResultsReporter', () => {
   }
 
   it('counts a test that neither passed, was skipped nor failed with an error as not run', () => {
-    // How WTR reports tests that mocha's grep excluded.
+    // How WTR reports a test that never ran, such as one after a failed before hook.
     const results = report([{
       errors: [],
       testResults: {
@@ -205,7 +262,7 @@ describe('createResultsReporter', () => {
           tests: [
             { name: 'passes', passed: true, skipped: false },
             { name: 'is skipped', passed: false, skipped: true },
-            { name: 'is grep-excluded (@unstable)', passed: false, skipped: false }
+            { name: 'never runs', passed: false, skipped: false }
           ],
           suites: [{
             name: 'with a nested suite',

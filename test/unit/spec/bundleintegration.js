@@ -3,9 +3,15 @@
 const assert = require('assert');
 const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('fs');
 const { tmpdir } = require('os');
+const Mocha = require('mocha');
 const { join } = require('path');
+const { pathToFileURL } = require('url');
 
 const { bundleSpec, defineFromEnv } = require('../../../scripts/bundleintegration');
+
+// ts-node compiles import() in this file to require(), which takes a path, not a URL.
+// eslint-disable-next-line no-new-func
+const importModule = new Function('url', 'return import(url);');
 
 function count(text, needle) {
   return text.split(needle).length - 1;
@@ -76,5 +82,30 @@ describe('bundleSpec', () => {
     const text = readFileSync(bundle, 'utf8');
     assert.strictEqual(count(text, 'bundle-secret-marker'), 0, 'VENDOR_TOKEN in bundle');
     assert.strictEqual(count(text, 'bundle-env-marker'), 1, 'ENVIRONMENT inlined');
+  });
+
+  it('marks the tests mocha\'s grep leaves out once the spec has defined them', async () => {
+    const outbase = join(dir, 'spec');
+    mkdirSync(outbase);
+    const spec = join(outbase, 'probe.js');
+    // Stands in for describe and it: adds a test to the page's mocha.
+    writeFileSync(spec, [
+      'const mocha = globalThis.window.mocha;',
+      'mocha.suite.addTest(new mocha.Test("flaky (@unstable)", () => {}));'
+    ].join('\n'));
+    const mocha = new Mocha({ grep: '@unstable', invert: true });
+    mocha.Test = Mocha.Test;
+    // The unit suite defines a global window that later specs use.
+    const savedWindow = globalThis.window;
+    globalThis.window = { mocha };
+
+    try {
+      const bundle = await bundleSpec(spec, join(dir, 'out'), outbase);
+      await importModule(pathToFileURL(bundle).href);
+    } finally {
+      globalThis.window = savedWindow;
+    }
+
+    assert.deepStrictEqual(mocha.suite.tests.map(test => [test.title, test.isPending()]), [['flaky (@unstable)', true]]);
   });
 });

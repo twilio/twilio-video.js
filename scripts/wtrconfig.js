@@ -77,10 +77,11 @@ function firstStackFrame(stack) {
  * A Web Test Runner reporter that writes the run's results to `file` as JSON:
  * `{ passed, failed, skipped, notRun, sessionErrors, failedNames }`.
  *
- * WTR reports a test that mocha's grep excluded as neither passed nor skipped,
- * with no error. Those count as not run, not failed. Hook failures reach WTR only
- * as session errors without the hook's title, so each session error is listed in
- * `failedNames` as `hook error: <message>` with its first stack frame.
+ * WTR reports a test that never ran, such as one after a failed `before` hook,
+ * as neither passed nor skipped, with no error. Those count as not run, not
+ * failed. Hook failures reach WTR only as session errors without the hook's
+ * title, so each session error is listed in `failedNames` as
+ * `hook error: <message>` with its first stack frame.
  * @param {string} file
  */
 function createResultsReporter(file) {

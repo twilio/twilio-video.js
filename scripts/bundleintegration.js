@@ -8,6 +8,7 @@ const { rmSync } = require('fs');
 const root = join(__dirname, '..');
 const defaultOutdir = join(root, 'test', 'integration', '.bundles');
 const defaultOutbase = join(root, 'test', 'integration', 'spec');
+const grepExcludedHelper = join(root, 'test', 'lib', 'grepexcluded.js');
 
 // The variables test/env.js and test/lib/vendor.js read. Never define process.env
 // as a whole: in CI it holds the vendor token and the OIDC request token.
@@ -51,12 +52,20 @@ function defineFromEnv(env) {
  * @returns {Promise<string>} the bundle's path
  */
 async function bundleSpec(spec, outdir = defaultOutdir, outbase = defaultOutbase) {
+  const outfile = join(outdir, relative(outbase, resolvePath(spec))).replace(/\.js$/, '.mjs');
   await build({
     absWorkingDir: root,
-    entryPoints: [resolvePath(spec)],
-    outdir,
-    outbase,
-    outExtension: { '.js': '.mjs' },
+    // Web Test Runner counts each test mocha's grep (TEST_STABILITY) leaves out as
+    // failed, so mark those as skipped once the spec has defined its tests.
+    stdin: {
+      contents: [
+        `import ${JSON.stringify(resolvePath(spec))};`,
+        `import { markGrepExcludedPending } from ${JSON.stringify(grepExcludedHelper)};`,
+        'markGrepExcludedPending(window.mocha);'
+      ].join('\n'),
+      resolveDir: root
+    },
+    outfile,
     bundle: true,
     format: 'esm',
     platform: 'browser',
@@ -66,7 +75,7 @@ async function bundleSpec(spec, outdir = defaultOutdir, outbase = defaultOutbase
     alias: { https: 'https-browserify', http: 'stream-http' },
     logLevel: 'warning'
   });
-  return join(outdir, relative(outbase, resolvePath(spec))).replace(/\.js$/, '.mjs');
+  return outfile;
 }
 
 async function main() {

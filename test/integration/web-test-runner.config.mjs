@@ -17,7 +17,8 @@ const {
 const { BROWSER = 'chrome', CHROME_BIN, CI, FIREFOX_BIN, TEST_STABILITY, WTR_RESULTS_FILE } = process.env;
 
 // TEST_STABILITY=stable leaves out tests tagged @unstable, unstable runs only those,
-// and all (or unset) runs everything.
+// and all (or unset) runs everything. Each bundle reports the tests left out as
+// skipped (see scripts/bundleintegration.js).
 const mochaConfig = {
   stable: { grep: '@unstable', invert: true },
   unstable: { grep: '@unstable' }
