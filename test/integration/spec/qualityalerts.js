@@ -193,11 +193,13 @@ describe('Call Quality Alerts', function() {
     let roomSid;
     let tone;
 
+    // NOTE: Firefox reports the level of local audio only, so
+    // constant-audio-output-level is not raised there.
+    const hasOutputLevel = !isFirefox;
+
     beforeEach(function() {
-      // NOTE: Firefox does not report audio levels, so these alerts are not
-      // raised there. Karma cannot give Safari the user gesture that Web Audio
-      // needs.
-      if (isFirefox || isSafari) {
+      // NOTE: Karma cannot give Safari the user gesture that Web Audio needs.
+      if (isSafari) {
         // eslint-disable-next-line no-invalid-this
         this.skip();
       }
@@ -232,10 +234,14 @@ describe('Call Quality Alerts', function() {
       remoteTrack.attach();
 
       await waitUntil(() => findAlert(aliceRoom, 'constant-audio-input-level', trackSid)
-        && findAlert(bobRoom, 'constant-audio-output-level', trackSid),
+        && (!hasOutputLevel || findAlert(bobRoom, 'constant-audio-output-level', trackSid)),
       'constant-audio-input-level and constant-audio-output-level to be raised', 30 * second);
       assert.strictEqual(findAlert(aliceRoom, 'constant-audio-input-level', trackSid).severity, 'warning');
-      assert.strictEqual(findAlert(bobRoom, 'constant-audio-output-level', trackSid).participantSid, aliceRoom.localParticipant.sid);
+      if (hasOutputLevel) {
+        assert.strictEqual(findAlert(bobRoom, 'constant-audio-output-level', trackSid).participantSid, aliceRoom.localParticipant.sid);
+      } else {
+        assert(!findAlert(bobRoom, 'constant-audio-output-level', trackSid));
+      }
 
       // NOTE: Fade the tone out, so that its level changes by more than the
       // threshold from each stats sample to the next.
