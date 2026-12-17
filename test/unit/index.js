@@ -24,6 +24,9 @@ require('./spec/rest');
 require('./spec/check-version-bump');
 require('./spec/retry');
 require('./spec/shard');
+require('./spec/bundleintegration');
+require('./spec/wtrconfig');
+require('./spec/grepexcluded');
 
 require('./spec/noisecancellation/legacy-plugin-adapter');
 
