@@ -10,6 +10,7 @@ const staticServer = require('node-http-server');
 
 const { formatSummary, parseRetries, runWithRetries } = require('./retry');
 const { shardFiles } = require('./shard');
+const { runWtrFile } = require('./wtrrunfile');
 const timings = require('../test/integration/timings.json');
 
 const configFile = join(__dirname, '..', process.argv[2]);
@@ -17,6 +18,11 @@ const integrationTests = join(__dirname, '..', 'test', 'integration', 'spec');
 const dockerIntegrationTests = join(__dirname, '..', 'test', 'integration', 'spec', 'docker');
 const isDocker = require('is-docker')();
 const DockerProxyServer = require('../docker/dockerProxyServer');
+
+const testRunner = process.env.TEST_RUNNER || 'karma';
+if (testRunner !== 'karma' && testRunner !== 'wtr') {
+  throw new Error(`TEST_RUNNER must be karma or wtr, got ${JSON.stringify(testRunner)}`);
+}
 
 function getTestPaths(path) {
   const stat = statSync(path);
@@ -68,13 +74,16 @@ async function main() {
 
   // NOTE(mmalavalli): Deploy the file server. This is used to serve static assets
   // like images, music files, etc. which are used by some integration tests.
-  await new Promise(resolve => staticServer.deploy({
-    contentType: { m4a: 'audio/mp4' },
-    port: 9877,
-    root: `${process.cwd()}/test/`
-  }, resolve));
+  // Web Test Runner serves them itself (test/integration/web-test-runner.config.mjs).
+  if (testRunner === 'karma') {
+    await new Promise(resolve => staticServer.deploy({
+      contentType: { m4a: 'audio/mp4' },
+      port: 9877,
+      root: `${process.cwd()}/test/`
+    }, resolve));
+  }
 
-  const runFile = file => new Promise(resolve => {
+  const runKarmaFile = file => new Promise(resolve => {
     const config = parseConfig(configFile, { files: [file] });
     const failures = [];
     const server = new Server(config, exitCode => {
@@ -93,6 +102,7 @@ async function main() {
     process.once('exit', () => stopper.stop(config));
     process.once('SIGINT', () => process.exit());
   });
+  const runFile = testRunner === 'wtr' ? runWtrFile : runKarmaFile;
 
   // NOTE(mpatwardhan) if tests fail for one file,
   // note the exitcode but continue running for rest

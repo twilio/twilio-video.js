@@ -26,6 +26,7 @@ require('./spec/retry');
 require('./spec/shard');
 require('./spec/bundleintegration');
 require('./spec/wtrconfig');
+require('./spec/wtrrunfile');
 require('./spec/grepexcluded');
 
 require('./spec/noisecancellation/legacy-plugin-adapter');

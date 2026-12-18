@@ -116,7 +116,7 @@
     "test:serversiderender": "mocha --exit ./test/serversiderender/index.js",
     "test:integration:adapter": "node ./scripts/karma.js karma/integration.adapter.conf.js",
     "test:integration": "npm run build:es5 && node ./scripts/karma.js karma/integration.conf.js",
-    "test:integration:wtr": "npm run build:es5 && node ./scripts/bundleintegration.js && web-test-runner --config test/integration/web-test-runner.config.mjs \"test/integration/.bundles/**/*.mjs\"",
+    "test:integration:wtr": "npm run build:es5 && TEST_RUNNER=wtr node ./scripts/karma.js karma/integration.conf.js",
     "test:umd": "mocha --exit ./test/umd/index.js",
     "test:crossbrowser:build:clean": "rimraf ./test/crossbrowser/lib ./test/crossbrowser/src/browser/index.js",
     "test:crossbrowser:build:lint": "cd ./test/crossbrowser && eslint '**/*.ts'",
