@@ -1,7 +1,7 @@
 'use strict';
 
-// scripts/wtrrunfile.js must fail this file: WTR reports the failed hook only as a
-// session error, and the test it blocks as neither passed nor failed.
+// Must fail: WTR reports the failed hook only as a session error.
+// Run by scripts/wtrfixtures.js.
 describe('before hook fixture', () => {
   before(() => {
     throw new Error('before hook fixture threw');

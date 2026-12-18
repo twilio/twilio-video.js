@@ -1,6 +1,6 @@
 'use strict';
 
-// scripts/wtrrunfile.js must fail this file although its only test passes.
+// Must fail, although its only test passes. Run by scripts/wtrfixtures.js.
 describe('after hook fixture', () => {
   after(() => {
     throw new Error('after hook fixture threw');

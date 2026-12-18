@@ -9,53 +9,57 @@ const bundleIntegration = require('./bundleintegration');
 
 const root = join(__dirname, '..');
 const config = join('test', 'integration', 'web-test-runner.config.mjs');
+const wtrBin = join(root, 'node_modules', '.bin', 'web-test-runner');
 
-// chromedriver and geckodriver, and the browsers they start, share WTR's process
-// group, so this reaches the ones a killed or crashed WTR leaves behind. It
-// doesn't reach Safari, which safaridriver starts outside the group.
+// Reaches the drivers and browsers in WTR's group, but not Safari: safaridriver
+// starts it outside the group.
 function killGroup(pid) {
+  if (pid === undefined) {
+    return;
+  }
   try {
     process.kill(-pid, 'SIGTERM');
   } catch (error) {
-    if (error.code !== 'ESRCH') {
+    // macOS gives EPERM when the group's processes have exited but aren't reaped.
+    if (error.code !== 'ESRCH' && error.code !== 'EPERM') {
       throw error;
     }
   }
 }
 
-function readReport(file) {
+function failuresFor({ spawnError, code, signal }, reportFile) {
+  if (spawnError) {
+    return [`spawn error: ${spawnError.message}`];
+  }
+  if (code === null) {
+    return [`Web Test Runner exited by ${signal}`];
+  }
+  let report;
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    report = JSON.parse(readFileSync(reportFile, 'utf8'));
   } catch (error) {
-    console.log(`No Web Test Runner results report: ${error.message}`);
-    return null;
+    return [`no results report: ${error.message}`];
   }
-}
-
-function exitCodeFor(code, report) {
-  if (code === null || !report) {
-    return 1;
-  }
+  const failures = Array.isArray(report.failedNames) ? report.failedNames.slice() : [];
   if (report.passed + report.failed + report.skipped === 0) {
-    return 1;
+    return failures.concat('no test ran');
   }
-  return report.failed > 0 || report.sessionErrors > 0 ? 1 : 0;
+  if (report.notRun > 0) {
+    failures.push(`tests not run: ${report.notRun}`);
+  }
+  return failures;
 }
 
 /**
  * Run one spec file under Web Test Runner, the way scripts/karma.js runs one under
- * Karma. Bundles the file, runs WTR on it in its own process group, and kills that
- * group when WTR exits and on SIGINT or SIGTERM (which then exits this process with
- * 130).
+ * Karma. WTR runs in its own process group, killed when WTR or this process exits
+ * and on SIGINT, SIGTERM or SIGHUP, which then exit this process with 130.
  *
- * The result comes from WTR's results report, not its exit code: the file fails
- * when WTR exited by a signal, the report is missing or doesn't parse, it counts
- * no passed, failed or skipped test, or it counts a failed test or a session
- * error. Tests it counts as not run don't fail the file.
+ * The result comes from the results report, not WTR's exit code.
  * @param {string} file - path of the spec file
  * @param {object} [deps] - `spawn` and `bundleSpec`, replaceable in tests
- * @returns {Promise<{exitCode: number, failures: string[]}>} `failures` names the
- *   failed tests and session errors, or the bundle error
+ * @returns {Promise<{exitCode: number, failures: string[]}>} `failures` says why
+ *   the file failed
  */
 async function runWtrFile(file, { spawn = childProcess.spawn, bundleSpec = bundleIntegration.bundleSpec } = {}) {
   let bundle;
@@ -68,35 +72,41 @@ async function runWtrFile(file, { spawn = childProcess.spawn, bundleSpec = bundl
 
   const reportDir = mkdtempSync(join(tmpdir(), 'wtr-results-'));
   const reportFile = join(reportDir, 'results.json');
-  const child = spawn('npx', ['web-test-runner', '--config', config, bundle], {
+  const child = spawn(wtrBin, ['--config', config, bundle], {
     cwd: root,
-    // A new process group, so killGroup reaches everything WTR starts. The group
-    // doesn't get the terminal's Ctrl-C, hence the signal handlers below.
+    // The terminal's signals don't reach the new group, hence the handlers below.
     detached: true,
     stdio: 'inherit',
     env: Object.assign({}, process.env, { WTR_RESULTS_FILE: reportFile })
   });
 
-  const onSignal = () => {
+  const cleanUp = () => {
     killGroup(child.pid);
     rmSync(reportDir, { recursive: true, force: true });
+  };
+  const onSignal = () => {
+    cleanUp();
     process.exit(130);
   };
-  process.on('SIGINT', onSignal);
-  process.on('SIGTERM', onSignal);
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  signals.forEach(signal => process.on(signal, onSignal));
+  process.on('exit', cleanUp);
 
-  const code = await new Promise(resolve => child.on('exit', resolve));
-  process.removeListener('SIGINT', onSignal);
-  process.removeListener('SIGTERM', onSignal);
+  // A child that can't start emits 'error', not 'exit'.
+  const outcome = await new Promise(resolve => {
+    child.on('exit', (code, signal) => resolve({ code, signal }));
+    child.on('error', spawnError => resolve({ spawnError }));
+  });
+  signals.forEach(signal => process.removeListener(signal, onSignal));
+  process.removeListener('exit', cleanUp);
   killGroup(child.pid);
 
-  const report = readReport(reportFile);
+  const failures = failuresFor(outcome, reportFile);
   rmSync(reportDir, { recursive: true, force: true });
-  const exitCode = exitCodeFor(code, report);
-  if (exitCode) {
+  if (failures.length) {
     console.log('Failed for file:', file);
   }
-  return { exitCode, failures: report && Array.isArray(report.failedNames) ? report.failedNames : [] };
+  return { exitCode: failures.length ? 1 : 0, failures };
 }
 
 module.exports = { runWtrFile };

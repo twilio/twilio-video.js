@@ -1,8 +1,7 @@
 'use strict';
 
-// Each test, and the tagged suite's hook, throws when it runs under the
-// TEST_STABILITY mode that should leave it out, so the file passes only if
-// stable runs just the untagged test and unstable runs just the tagged ones.
+// Each test and hook throws under the TEST_STABILITY mode that should leave it
+// out. Run by scripts/wtrfixtures.js.
 function throwUnder(mode) {
   if (process.env.TEST_STABILITY === mode) {
     throw new Error(`ran under TEST_STABILITY=${mode}`);
