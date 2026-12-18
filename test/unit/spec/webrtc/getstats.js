@@ -680,6 +680,32 @@ describe('getStats', function() {
       });
   });
 
+  [
+    ['reports the local audio level from the media-source stats', 0.5, Math.round(0.5 * 32767)],
+    ['does not report a local audio level when the media-source stats have none', undefined, undefined]
+  ].forEach(([description, audioLevel, expectedAudioInputLevel]) => {
+    it(`${description} in Firefox`, async () => {
+      const options = {
+        firefoxFakeStats: new Map(Object.entries({
+          outbound_rtp_media_0: { timestamp: 67890, type: 'outbound-rtp', ssrc: 200, mediaSourceId: 'media_source_0' },
+          media_source_0: { timestamp: 67890, type: 'media-source', kind: 'audio', audioLevel }
+        }))
+      };
+      const peerConnection = new FakeRTCPeerConnection(options);
+      const localStream = new FakeMediaStream();
+      const remoteStream = new FakeMediaStream();
+      localStream.addTrack(new FakeMediaStreamTrack('audio'));
+      remoteStream.addTrack(new FakeMediaStreamTrack('audio'));
+      peerConnection._addLocalStream(localStream);
+      peerConnection._addRemoteStream(remoteStream);
+
+      const { localAudioTrackStats: [local], remoteAudioTrackStats: [remote] } = await getStats(peerConnection, { testForFirefox: true });
+      assert.strictEqual(local.audioInputLevel, expectedAudioInputLevel);
+      assert.strictEqual(remote.audioInputLevel, undefined);
+      assert.strictEqual(remote.audioOutputLevel, undefined);
+    });
+  });
+
   it('should resolve the promise with a StandardizedStatsResponse in Safari (outbound)', () => {
     var options = {
       safariFakeStats: new Map(Object.entries({

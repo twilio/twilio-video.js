@@ -194,10 +194,8 @@ describe('Call Quality Alerts', function() {
     let tone;
 
     beforeEach(function() {
-      // NOTE: Firefox does not report audio levels, so these alerts are not
-      // raised there. Karma cannot give Safari the user gesture that Web Audio
-      // needs.
-      if (isFirefox || isSafari) {
+      // NOTE: Karma cannot give Safari the user gesture that Web Audio needs.
+      if (isSafari) {
         // eslint-disable-next-line no-invalid-this
         this.skip();
       }
@@ -217,7 +215,13 @@ describe('Call Quality Alerts', function() {
       aliceRoom = bobRoom = remoteTrack = roomSid = tone = null;
     });
 
-    it('are raised for a constant tone, and cleared when it fades out', async () => {
+    it('are raised for a constant tone, and cleared when it fades out', async function() {
+      // NOTE: Firefox does not start an AudioContext without an audio output
+      // device, as on the CI runners, and reports the level of local audio only.
+      if (isFirefox) {
+        // eslint-disable-next-line no-invalid-this
+        this.skip();
+      }
       tone = await createToneTrack();
       let aliceRemote;
       ({ aliceRoom, aliceRemote, bobRoom, roomSid } = await setupAliceAndBob({
@@ -246,6 +250,22 @@ describe('Call Quality Alerts', function() {
       await waitUntil(() => !findAlert(aliceRoom, 'constant-audio-input-level', trackSid)
         && !findAlert(bobRoom, 'constant-audio-output-level', trackSid),
       'constant-audio-input-level and constant-audio-output-level to be cleared', 25 * second);
+    });
+
+    it('constant-audio-input-level is raised in Firefox for its fake microphone, which sends a constant tone', async function() {
+      if (!isFirefox) {
+        // eslint-disable-next-line no-invalid-this
+        this.skip();
+      }
+      // NOTE: Bob joins so that a Peer-to-Peer Room has a peer connection to read stats from.
+      ({ aliceRoom, bobRoom, roomSid } = await setupAliceAndBob({
+        aliceOptions: { audio: true, video: false },
+        bobOptions: { tracks: [] }
+      }));
+      const trackSid = await getPublishedTrackSid(aliceRoom.localParticipant);
+      await waitUntil(() => findAlert(aliceRoom, 'constant-audio-input-level', trackSid),
+        'constant-audio-input-level to be raised', 30 * second);
+      assert.strictEqual(findAlert(aliceRoom, 'constant-audio-input-level', trackSid).severity, 'warning');
     });
   });
 
