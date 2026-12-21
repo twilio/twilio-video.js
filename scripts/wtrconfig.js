@@ -79,9 +79,9 @@ function firstStackFrame(stack) {
  *
  * WTR reports a test that never ran, such as one after a failed `before` hook,
  * as neither passed nor skipped, with no error. Those count as not run, not
- * failed. Hook failures reach WTR only as session errors without the hook's
- * title, so each session error is listed in `failedNames` as
- * `hook error: <message>` with its first stack frame.
+ * failed. Hook failures, and a browser that fails to start, reach WTR only as
+ * session errors, without the hook's title, so each session error is listed in
+ * `failedNames` as `session error: <message>` with its first stack frame.
  * @param {string} file
  */
 function createResultsReporter(file) {
@@ -107,7 +107,7 @@ function createResultsReporter(file) {
         const errors = session.errors || [];
         results.sessionErrors += errors.length;
         errors.forEach(error => {
-          results.failedNames.push(`hook error: ${error.message}${firstStackFrame(error.stack)}`);
+          results.failedNames.push(`session error: ${error.message}${firstStackFrame(error.stack)}`);
         });
         if (session.testResults) {
           walk(session.testResults, []);
